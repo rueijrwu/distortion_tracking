@@ -2,6 +2,51 @@
 
 **Current handoff, 2026-11-16: goal closed; FL is the accepted default and F/quadratic is the fallback or future option.** The user accepts approximately 1 arcmin FL gaze error. Current theory is [P4_MODEL.md](P4_MODEL.md), procedures/constants/results are [P4_IMPLEMENTATION.md](P4_IMPLEMENTATION.md), and the current documentation contract is `CURRENT_PLAN.md` Section 17. The dated closure at the end records the completed comparison and distinguishes the unchanged strict `CLOSE: F` verdict from this later user acceptance. Earlier model/status/protocol statements below are historical unless explicitly restated in that closure.
 
+## 2026-11-18: Alternative tilt model, rung L0 baseline (A = 0 D)
+
+**Audit status.** The advisor judged the run valid and confirmed the verdict. All numbers in this section are audited unless marked otherwise.
+
+**Goal and validity.** The baseline used the minimal lens-based gaze-only tilt model at A = 0 D. It used rigid tilt, one fitted value b, and kappa = 0. It used only the eight ring points from noise-free development traces. The split was 2,600 training states, 7,600 held-out states, and 1 zero-gaze state. The design is in `ALTERNATIVE_MODEL.md` (v4). The script is `Script\p4_tiltA0.py` (650 lines, SHA-256 `5c5f4c61734fb95e8efac86db623cae7804c3b658af796dd8ffca355b7f24521`). Self-tests ST1–ST9 passed. The run exit code was 0. Validity gates V1–V9 and V11 passed. V10 did not apply to L0.
+
+**Fit.** The gaze-gain start was b0 = -31.46705638 mm. For placement P (tilt before the camera), b = -31.705432974366325 mm and Phi = 505.945 mm^2. The fit took 3 iterations, with rank 1 and condition 1. For placement S (tilt in the sensor domain), b = -31.736164447154525 mm and Phi = 533.109 mm^2. The fit took 1 iteration. The fitted b differs from b0 by 0.76 % for P and 0.86 % for S. The run selected P because its training ring RMS was 155.96 um against 160.09 um for S.
+
+**Ring error.**
+
+| Placement and split | RMS (um) | MAX (um) |
+|---|---:|---:|
+| P, training | 155.96 | 755.00 |
+| P, held-out | 152.30 | 740.37 |
+| P, all nonzero states | 153.24 | 755.00 |
+| S, held-out | 156.33 | 763.29 |
+| P, held-out R4 homography floor | 2.320 | 10.862 |
+| S, held-out R4 homography floor | 2.312 | 10.455 |
+
+The held-out RMS for P is about 66 times its floor. The run did not meet the 1 um ring goal. Each tilt rung uses a homography per state. The R4 floor is above 1 um, so no tilt rung can meet the goal. See Q7 in `ALTERNATIVE_MODEL.md` for the choice of extensions.
+
+**Gaze.** The inverse failed for 1172 of 10201 states in P (11.5 %) and 636 of 10201 in S (6.2 %). All failures used code 6. None used code 1, 5 or 7. The run scores failed states as infinity. All gaze RMS and MAX values are `Infinity`. G1, G2 and G4 are false.
+
+**Not verified by a run.** The advisor's hypothesis attributes most inverse failures to solver termination. When the residual is small, the change in cost can be less than the rounding error. The advisor did not attribute these failures to L0.
+
+The finite bounds confirm the G2 failure. P95 in the 0–4 deg bin was 1.68 arcmin for P and 1.81 arcmin for S. For S, P95 in the 12+ deg bin was 7.22 arcmin, and the error at each of the four corners was 8.94 arcmin. The files give no RMS or MAX for the converged states alone.
+
+**Baselines.** B1 (FL at A = 0) gave 0.065207 / 0.095580 arcmin RMS / MAX. The V5 reproduction passed and matched the FL record (0.0652 / 0.0956 arcmin). B2 and B3 each gave 0.015457 / 0.092645 arcmin. The scale is k = 9.1534 um per arcmin.
+
+**Residual modes.** The held-out RMS values for P were M 100.6, Kx / Ky 59.8 / 59.3, Tx / Ty 46.3 / 46.0, Sx 42.7, S+ 26.7, Omega 20.0, B 1.5, Pi 0.8, and remainder 0.97 um. M is even in gaze and is approximately proportional to the square of gaze. Kx and Ky are odd in gaze. Both parts of the Section 8.1 trigger apply, so the ladder points to L1, which adds the keystone term kappa.
+
+**Verdict lines.**
+
+```text
+TILT-A0 L0 P: ring=HOMOGRAPHY-INSUFFICIENT; floor=ABOVE-FLOOR; gaze=FAIL; FL remains the default
+TILT-A0 L0 S: ring=HOMOGRAPHY-INSUFFICIENT; floor=ABOVE-FLOOR; gaze=FAIL; FL remains the default
+TILT-A0 L0: selected=P; hypothesis=NOT SUPPORTED; FL remains the default
+```
+
+**Open items.**
+
+- L1 needs user approval and an audited amendment.
+- Decide how to address the missing statistics and the solver-termination question before interpreting later gaze results.
+- **Unconfirmed.** The audit noted a 13-shard hash check that still needs confirmation. The audit marked a metadata SHA and two archive references as informational.
+
 ## Scope and geometry
 
 All P4 model results and numerical parameters in this record are for **167.93 mm, zero working distance**, from the historical P4 full-detail trace. They do not describe the file-thickness geometry. The then-current historical input was named `data\p4_raytrace\p4_raytrace_251x251_12p5_A4.pkl` (524,441,352 bytes); its hash and contents were unverified in that review. The preceding input had SHA-256 `aceb43c9744dec4898df558d4e21ab786dede141e464a47303b1dd13c0892c03`: 214,221 states × 9 rays, A=0–4 D at 0.2 D, ADE/BDE=−12.5°–12.5° at 0.25°, and a 3×3 field at 20° on each axis. Those dimensions and zero ray statuses describe the historical input only. The older validators required that 21×101×101×9 lattice; the `251x251`/`A4` filename raised an unresolved compatibility question at the time and did not establish its contents. These names and concerns are historical, not current execution prerequisites. The current FL/F input requirement is the 21 full 5x5 shards plus manifest defined in `P4_IMPLEMENTATION.md` Section 2. H1/H2/H3 were repeatedly used validation strata, not blind tests; no field holdout exists.
