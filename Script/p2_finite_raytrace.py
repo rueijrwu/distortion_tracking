@@ -1,9 +1,8 @@
-"""Sweep eye gaze in p2_finite.seq and save the P1/P2 image Y coordinates."""
+"""Sweep eye gaze in CODE V MacroPLUS and save the P1/P2 image Y coordinates."""
 
 from __future__ import annotations
 
 import hashlib
-import math
 import os
 import pickle
 import tempfile
@@ -17,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 LENS = ROOT / "Lens" / "p2_finite.seq"
 OUTPUT = ROOT / "data" / "p2_raytrace" / "p2_finite_raytrace_6001.pkl"
 GAZE_COUNT = 6001
+ANGLE_TOLERANCE_DEG = 1e-10
+DIRECT_TOLERANCE_MM = 1e-9
 EXPRESSIONS = {
     "p1_y_mm": "(y r1 fl z1 si)",
     "p2_y_mm": "(y r1 fl z2 si)",
@@ -47,33 +48,43 @@ def wait_ready(cv) -> None:
     raise RuntimeError("CODE V did not become ready within 180 seconds") from last_error
 
 
-def read_image_y(cv, gaze: float) -> dict[str, float]:
-    checked_command(cv, f'ADE S"RC" {gaze:.2f}')
-    coordinates = {}
-    # Evaluate P2 first. A failed P2 expression can otherwise return the prior P1 value.
-    for name in ("p2_y_mm", "p1_y_mm"):
-        expression = EXPRESSIONS[name]
-        try:
-            raw = cv.EvaluateExpression(expression)
-        except Exception as exc:
-            raise RuntimeError(f"CODE V failed {expression!r} at {gaze:.2f}°: {exc}") from exc
-        try:
-            if isinstance(raw, bool):
-                raise ValueError("Boolean CODE V status")
-            coordinate = float(raw)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise RuntimeError(f"CODE V returned {raw!r} for {expression!r} at {gaze:.2f}°") from exc
-        if not math.isfinite(coordinate):
-            raise RuntimeError(f"CODE V returned {raw!r} for {expression!r} at {gaze:.2f}°")
-        coordinates[name] = coordinate
-    return coordinates
+def sweep_macro(row_path: Path) -> str:
+    return f'''LCL NUM ^i ^ade ^p1 ^p2 ^status
+OPE NEW U^1 "{row_path}"
+OUT N
+FOR ^i 0 {GAZE_COUNT - 1} 1
+  ^ade == -30.0 + ^i*0.01
+  ADE S"RC" ^ade
+  RSI R1 FL Z1
+  IF (RER) <> 0
+    ^status == (RER)
+    CLO U^1
+    OUT Y
+    WRI "ERROR: RSI failed in Z1 (index, ADE, RER)" ^i ^ade ^status
+    RTN
+  END IF
+  ^p1 == {EXPRESSIONS['p1_y_mm']}
+  RSI R1 FL Z2
+  IF (RER) <> 0
+    ^status == (RER)
+    CLO U^1
+    OUT Y
+    WRI "ERROR: RSI failed in Z2 (index, ADE, RER)" ^i ^ade ^status
+    RTN
+  END IF
+  ^p2 == {EXPRESSIONS['p2_y_mm']}
+  WRI U^1 Q"'3e.22e' '3e.22e' '3e.22e' '3e.22e'" ^i ^ade ^p1 ^p2
+END FOR
+CLO U^1
+OUT Y
+RTN
+'''
 
 
-def collect(gaze_deg: np.ndarray) -> dict[str, np.ndarray]:
+def run_macro(macro_path: Path) -> None:
     import pythoncom
     from win32com.client import DispatchEx
 
-    columns = {name: np.empty(gaze_deg.shape, dtype=np.float64) for name in EXPRESSIONS}
     pythoncom.CoInitialize()
     try:
         cv = DispatchEx("CodeV.Application")
@@ -84,18 +95,55 @@ def collect(gaze_deg: np.ndarray) -> dict[str, np.ndarray]:
         try:
             wait_ready(cv)
             checked_command(cv, f'RUN "{LENS}";GO')
-            probe = read_image_y(cv, 0.0)
-            print(f"CODE V probe at 0.00°: {probe}", flush=True)
-            for index, gaze in enumerate(gaze_deg):
-                for name, coordinate in read_image_y(cv, gaze).items():
-                    columns[name][index] = coordinate
-                if (index + 1) % 1000 == 0:
-                    print(f"Collected {index + 1:,}/{gaze_deg.size:,} gaze samples", flush=True)
+            print(f"Running CODE V MacroPLUS file {macro_path.name}", flush=True)
+            checked_command(cv, f'RUN "{macro_path}";GO')
         finally:
             cv.StopCodeV()
     finally:
         pythoncom.CoUninitialize()
-    return columns
+
+
+def collect(gaze_deg: np.ndarray) -> dict[str, np.ndarray]:
+    with tempfile.TemporaryDirectory(prefix="p2_finite_raytrace_") as directory:
+        macro_path = Path(directory) / "sweep.seq"
+        row_path = Path(directory) / "rows.txt"
+        macro_path.write_text(sweep_macro(row_path), encoding="ascii")
+        run_macro(macro_path)
+        rows = np.loadtxt(row_path, dtype=np.float64, ndmin=2)
+    expected_shape = (gaze_deg.size, 4)
+    if rows.shape != expected_shape or not np.isfinite(rows).all():
+        raise ValueError(f"Expected a finite CODE V row table of shape {expected_shape}, got {rows.shape}")
+    indices, macro_angles, p1_y, p2_y = rows.T
+    if not np.array_equal(indices, np.arange(gaze_deg.size)):
+        raise ValueError("CODE V sweep indices are missing or out of order")
+    angle_error = float(np.max(np.abs(macro_angles - gaze_deg)))
+    if angle_error > ANGLE_TOLERANCE_DEG:
+        raise ValueError(f"CODE V gaze grid differs by up to {angle_error:.3g}°")
+    print(f"Maximum macro gaze deviation: {angle_error:.3g}°")
+    return {"p1_y_mm": p1_y.copy(), "p2_y_mm": p2_y.copy()}
+
+
+def compare_direct_reference(gaze_deg: np.ndarray, columns: dict[str, np.ndarray], lens_sha256: str) -> None:
+    if not OUTPUT.is_file():
+        print("No existing direct COM reference pickle")
+        return
+    with OUTPUT.open("rb") as stream:
+        reference = pickle.load(stream)
+    metadata = reference["metadata"]
+    if metadata.get("trace_method") == "MacroPLUS" or metadata.get("lens_sha256") != lens_sha256:
+        print("No existing direct COM reference pickle for this lens checksum")
+        return
+    if metadata.get("expressions") != EXPRESSIONS or not np.array_equal(reference["gaze_deg"], gaze_deg):
+        raise ValueError("Direct COM reference expressions or gaze grid differ")
+    for name, values in columns.items():
+        expected = reference[name]
+        if expected.shape != gaze_deg.shape or not np.isfinite(expected).all():
+            raise ValueError(f"Invalid direct COM reference values for {name}")
+        max_delta = float(np.max(np.abs(values - expected)))
+        print(f"{name} vs direct COM maximum absolute delta: {max_delta:.3g} mm "
+              f"(tolerance {DIRECT_TOLERANCE_MM:.3g} mm)")
+        if max_delta > DIRECT_TOLERANCE_MM:
+            raise ValueError(f"MacroPLUS {name} differs from direct COM by {max_delta:.3g} mm")
 
 
 def verify_pickle(path: Path, expected: dict) -> dict:
@@ -139,6 +187,7 @@ def main() -> None:
     columns = collect(gaze_deg)
     if hashlib.sha256(LENS.read_bytes()).hexdigest() != lens_sha256:
         raise RuntimeError(f"Lens sequence changed during collection: {LENS}")
+    compare_direct_reference(gaze_deg, columns, lens_sha256)
     saved = publish({
         "gaze_deg": gaze_deg,
         **columns,
@@ -147,6 +196,7 @@ def main() -> None:
             "lens_sha256": lens_sha256,
             "gaze_command": 'ADE S"RC"',
             "expressions": EXPRESSIONS,
+            "trace_method": "MacroPLUS",
         },
     })
     print(f"Verified {OUTPUT}")

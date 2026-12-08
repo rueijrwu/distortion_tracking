@@ -1,0 +1,4 @@
+# Calibration identifies these CODE V prescriptions by their original CRLF bytes.
+Lens/p2_finite.seq text eol=crlf
+Lens/p2_finite_normal.seq text eol=crlf
+figures/stage_1deg_20261125_133209_913911_1.mkv filter=lfs diff=lfs merge=lfs -text

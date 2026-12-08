@@ -12,6 +12,18 @@ Historical document-only extraction of the frozen S2 / algorithm F record (2026-
 Implementation complete; independent content audit passed with historical preservation limitations.
 Historical restoration of the archived opening cannot be certified without a pre-S2 baseline.
 
+## 21. Native finite-eye solver and Python interface
+
+Keep the calibrated cornea fixed in a reusable native tracker. Expose the physical P1/P2 forward calculation and a bounded four-variable inverse through a shared C++ library with a C ABI and a Python binding. Use labeled raw spots, the established camera geometry and physical apertures, and optional previous-frame initialization. Check against the saved independent CODE V cases, the Python inverse, missing spots, and the same 75 nm noise trials. Measure single-frame latency through the Python interface in a release build and report initialization, blind solves, tracking and reacquisition separately. The latency target is one millisecond per frame.
+
+The shared C++ tracker, CMake package and Python wheel are implemented. The 75 nm off-grid spread replay reproduced 0.6062 arcmin gaze RMS and 1.1743 µm translation RMS. The final 2,048-frame continuous run measured 0.086 ms median and 0.157 ms at p99, with one 1.615 ms call. The [library guide](native/README.md) describes the interface, independent X/Y meridians, separate axis depths and benchmark procedure.
+
+## 20. Final finite-source P1/P2 workflow
+
+Completed the finite-source cleanup around the calibrated anterior and posterior corneal models. The supported workflow fits biometry from raw spot positions at known zero-translation gazes, then estimates ADE, BDE, XDE, and YDE together from each frame. [One entry point](Script/p2_finite.py) covers calibration, prediction, tracking, CODE V acquisition, and validation. The [final guide](MODEL_P1_P2.md) records the measurement contract and results. The 33 previous finite experiments are available in the [study directory](Script/finite_studies/). See Sections 17 and 18 for the separate P4 handoff.
+
+Verified measured-input calibration and JSON reload, forward prediction, blind tracking, insufficient-spot handling, and a fresh 40-pose CODE V trace. All 320 reacquired rays matched the retained continuous-branch fixture. At 75 nm independent noise per raw sensor coordinate, the spread set produced 0.6062 arcmin gaze RMS and 1.1743 µm translation RMS over all 384 frames. The full-grid collector's interface, ordering, and serialization were checked against its retained 23,409-pose reference. Real-time implementation and a one-millisecond per-frame latency target are a subsequent design phase.
+
 ## 19. Optical explanation from the requested Fable 5.2 audit
 
 **Document-only update completed, 2026-11-16; independent Astra explanatory-document audit passed.** This plan implements the supplied optical-explanation report from the user-requested Fable 5.2 audit. Fable 5.2 is used only because the user explicitly requested it; it does not replace the project roles for implementation or independent acceptance. gpt-6.1-sol/xhigh implemented this plan, and gpt-6-astra/high audited the resulting documents before acceptance. Section 17 remains the scientific/documentation handoff; Section 18 remains the closed cleanup record. This update opens no new scientific goal.

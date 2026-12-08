@@ -1,0 +1,86 @@
+# Finite-eye tracking library
+
+`p2_finite` predicts P1 and P2 sensor coordinates and estimates eye pose from their measured centroids. Create one tracker from the subject's calibrated cornea and reuse it. The shared library implements the optics and inverse solver in C++17. A C ABI, a C++ wrapper, and a NumPy binding use the same tracker.
+
+## Build the shared library
+
+From the project root on Windows with Visual Studio 2022 installed, run these commands.
+
+```powershell
+cmake -S native -B runs/p2_finite/native_build -G "Visual Studio 17 2022" -A x64
+cmake --build runs/p2_finite/native_build --config Release
+cmake --install runs/p2_finite/native_build --config Release --prefix C:/opt/p2finite
+```
+
+In a downstream CMake project, use `find_package(P2Finite CONFIG REQUIRED)` and `target_link_libraries(your_target PRIVATE P2Finite::p2_finite)`. Pass `-DP2Finite_DIR=C:/opt/p2finite/lib/cmake/P2Finite` when configuring the downstream project. Place the installed DLL on the application's DLL search path. The public headers are [p2_finite.h](include/p2_finite.h) for C and [p2_finite.hpp](include/p2_finite.hpp) for C++.
+
+## Use the Python binding
+
+Run `python -m pip install .` in the project root to build and install the binding and the platform library together. For another machine with the same platform, build an installable wheel with `python -m pip wheel . --no-deps -w runs/p2_finite/native_dist`. Supply the subject's calibrated JSON from the finite-eye workflow.
+
+```python
+from p2_finite_native import InsufficientSpotsError, NativeTracker, PoseNotFoundError
+
+with NativeTracker.from_file("calibrated_cornea.json") as tracker:
+    previous = None
+    for xy_mm, visible in centroid_frames:
+        try:
+            result = tracker.estimate(xy_mm, visible=visible, initial_pose=previous,
+                                      centroid_noise_nm=75)
+        except (InsufficientSpotsError, PoseNotFoundError):
+            previous = None
+            continue
+        previous = result.pose
+        ade_deg, bde_deg, xde_mm, yde_mm = result.pose
+```
+
+The native `predict` and `linearize` methods accept the same four-element pose. They return sensor positions and the aperture mask, with a 16-by-4 sensitivity matrix available from `linearize`. Calibration of a rotationally symmetric eye runs offline through [the finite-eye entry point](../Script/p2_finite.py).
+
+## Independent corneal meridians and rotation axes
+
+Use `BiconicCornea` in Python or `p2f_biconic_cornea` in C and C++ to supply independent X/Y radii and conic constants for each surface. The principal meridians align with the neutral eye's X and Y axes. The physical distance between the front and back vertices is `thickness_mm`. Both surfaces move as one body. Each ray hitting the anterior surface on its way into or out of the cornea sees the same shape. Camera and LED geometry stay in the glasses frame.
+
+```python
+from p2_finite_native import BiconicCornea, NativeTracker
+
+eye = BiconicCornea(front_rx_mm=7.90, front_ry_mm=7.66, front_kx=-0.20, front_ky=-0.10,
+                    back_rx_mm=6.48, back_ry_mm=6.32, back_kx=-0.32, back_ky=-0.23,
+                    thickness_mm=0.55, index=1.36873, ade_depth_mm=12.5, bde_depth_mm=15.3)
+with NativeTracker(eye) as tracker:
+    xy_mm, visible = tracker.predict([10.0, 8.0, 0.0, 0.0])
+```
+
+Depths are measured behind the anterior apex. The ADE rotation (vertical gaze) acts about the X axis at `ade_depth_mm`. The BDE rotation (horizontal gaze) acts about the Y axis at `bde_depth_mm`. For a CODE V check use successive dummy stations at the ADE depth and BDE depth. Their spacings from the reference apex to the cornea are `ade_depth_mm`, `bde_depth_mm - ade_depth_mm`, and `-bde_depth_mm`. The neutral spacing sums to zero. Frame XDE/YDE still specify whole-eye lateral translation. A version-2 subject JSON uses the same rig hash and spot order as version 1, with the thirteen `BiconicCornea` fields in `cornea`. This interface accepts specified biometry. The offline version-1 fit estimates a rotationally symmetric prescription.
+
+The example depths come from a 59-subject study that measured mean rotation-axis depths of 12.5 mm for vertical and 15.3 mm for horizontal movements at ±11.9° eccentricity. These values describe the example eye. [Ohlendorf, Schaeffel and Wahl, 2022](https://doi.org/10.1111/opo.12940)
+
+The independent CODE V check fixed XDE and YDE at zero. The five ADE/BDE pairs in degrees were (0, 0), (10, 0), (0, 10), (10, 8), and (−8, 11). Each pose provided both sensor coordinates for eight spots. The CODE V surface readbacks confirmed each radius and conic constant, including the return pass through the anterior cornea. The table gives the largest absolute **sensor-coordinate difference in nm** across the five gazes. Both reference eyes used the two example pivot depths.
+
+| Corneal surfaces | P1 maximum (nm) | P2 maximum (nm) |
+| --- | ---: | ---: |
+| Circular meridians | 0.000087 | 0.000846 |
+| Independent X/Y radii and conics shown above | 0.000108 | 0.000737 |
+
+Recompute the biconic comparison from the saved CODE V data with the following command in PowerShell.
+
+```powershell
+$ref = "runs/p2_finite/asymmetric_reference"
+python native/tests/compare_codev.py "$ref/aas_v2.json" "$ref/aas_two_pivot_unequal_12p5_15p3.csv" aas_two_pivot_unequal_12p5_15p3
+```
+
+Changing XDE and YDE in `predict` then translates this rigid calibrated eye within the model. The zero-translation CODE V check tests the surface and pivot geometry. The earlier 75 nm translated-frame benchmark used the axisymmetric reference eye.
+
+## What each frame contains
+
+The input has eight spots, each with sensor X and Y in millimetres. Keep the order `P11/F1, P11/F2, P12/F1, P12/F2, P21/F1, P21/F2, P22/F1, P22/F2`. Mark missing spots with a visibility mask or NaN coordinates. The outputs are ADE and BDE in degrees, followed by XDE and YDE in millimetres. XDE and YDE describe rigid displacement of the eye relative to the rig.
+
+The fit uses each visible centroid individually. At each trial pose the solver predicts the same spots, computes their derivatives, and adjusts the four pose values to minimize squared sensor errors. A model-specific lookup table supplies blind initial guesses. Passing the previous successful pose also gives the solver a nearby starting point. The library can reacquire after a large movement. A rank-deficient observation returns a failure, and a weak but full-rank observation can have large uncertainty. A successful result includes its sensor residual RMS so the caller can assess fit quality. The optional centroid noise is one standard deviation per sensor coordinate.
+
+## Verify or benchmark
+
+```powershell
+python Script/p2_finite.py validate --backend native --model runs/p2_finite/calibrated_cornea.json --workers 1
+python Script/p2_finite.py benchmark --frames 2048
+```
+
+On the Ryzen 5 5600 test workstation, the final Release build took 0.086 ms median and 0.157 ms at the 99th percentile for 2,048 continuous frames of the axisymmetric reference eye, including Python binding overhead and uncertainty estimation. One frame took 1.615 ms. Blind starts took 0.116 ms median and 0.339 ms at the 99th percentile. The timing starts with centroids available in memory. The model-specific initialization took 18.6 ms once. In the 75 nm per-coordinate noise test, the native solver reproduced the Python result of 0.6062 arcmin gaze RMS and 1.1743 µm translation RMS across 384 independently perturbed frames on 32 off-grid poses.

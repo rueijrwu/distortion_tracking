@@ -1,0 +1,17 @@
+[build-system]
+requires = ["scikit-build-core>=0.10"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "p2-finite-native"
+version = "1.0.0"
+description = "Calibrated P1 and P2 finite-eye pose tracking"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.23"]
+
+[tool.scikit-build]
+cmake.source-dir = "native"
+wheel.py-api = "py3"
+wheel.packages = []
+sdist.exclude = ["**"]
+sdist.include = ["pyproject.toml", "native/**", "Script/p2_finite_native.py"]

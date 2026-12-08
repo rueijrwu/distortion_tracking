@@ -2,11 +2,20 @@
 
 Project-specific facts for DistortionTracking. Agent workflow rules live in `CLAUDE.md`.
 
+## Current project map
+
+| Work | Starting point | Role |
+| --- | --- | --- |
+| Finite-source P1/P2 tracking | [Final model and usage](MODEL_P1_P2.md) · [Single command-line entry point](Script/p2_finite.py) | Calibrate corneal geometry from P1 and P2, then jointly estimate gaze and lateral translation. |
+| Earlier finite-source studies | [Study record](Script/finite_studies/STUDIES.md) · [Replay directory](Script/finite_studies/) | Single-axis sweeps, figures, polynomial and radius tests, difference-only gaze, and estimator comparisons. |
+| P4 gaze tracking | [Theory](P4_MODEL.md) · [Implementation](P4_IMPLEMENTATION.md) | The accepted FL model, its F/quadratic fallback, and the preserved selection evidence. |
+| Experiment history | [Record](Record.md) · [Plan and handoffs](CURRENT_PLAN.md) | Prior decisions, test protocols, and project provenance. |
+
 ## Documents
-- `CURRENT_PLAN.md`: the only plan file (Section 18 is the operational contract, Section 17 the scientific one).
+- `CURRENT_PLAN.md` is the only plan file. Section 20 covers the finite-source handoff. Sections 17 and 18 cover the P4 handoff and its completed cleanup.
 - `P4_MODEL.md`: theory. `P4_IMPLEMENTATION.md`: procedures, constants, results. `Record.md`: experiment records.
 - `ALTERNATIVE_MODEL.md` gives the design of the alternative gaze-only tilt model. The user requested a separate file as an exception to the plan-file rule.
-- Audited L0 status. The baseline is complete. The hypothesis is **NOT SUPPORTED**. FL remains the default. L1 awaits user approval.
+- In the alternative P4 tilt study the audited L0 baseline is complete. Its hypothesis is **NOT SUPPORTED**. FL remains the default. L1 awaits user approval.
 - Obsolete, do not recreate: `CURRENT_MODEL.md`, `Theory.md`, `P4_SPEC.md`.
 
 ## P4 state
@@ -15,12 +24,16 @@ Project-specific facts for DistortionTracking. Agent workflow rules live in `CLA
 - Gaze comes from a polynomial on the eight-point mean; the centre-correction goal is dropped.
 
 ## Scripts
-- `Script\` holds 12 scripts. The 11 retained scripts must stay byte-for-byte unchanged. The counts are not audited.
+- For finite-source work, run `python Script/p2_finite.py --help`. The same entry point handles calibration, forward prediction, frame tracking, CODE V reference acquisition, and independent validation.
+- The [C++ shared library and Python binding](native/README.md) expose prediction, pose estimation and the sensitivity matrix. Run `python Script/p2_finite.py benchmark --frames 2048` to measure end-to-end calls from Python with centroids supplied in memory.
+- To list or replay historical finite experiments, use `python Script/finite_studies --list` or `python Script/finite_studies STUDY [original arguments]`. The protected P4 scripts from the earlier handoff remain separate.
 - `Script\p4_tiltA0.py` implements the alternative tilt model. In round 1 (round number not audited), it supports only rung L0. Its options are `--rung L0` and `--selftest`.
 - The FL entry point is `Script\p4_linA.py`. Import chain: `p4_linA` -> `p4_final` -> `p4_accom_test` plus the `p4_a0_*` helpers.
 - Of the retained scripts, only `p4_linA` and `p4_final` use the shard input (`data\p4_raytrace`). The other `p4_a0_*` scripts still default to a stale `p4_raytrace_251x251_12p5_A4.pkl`.
-- No tests, linter or formatter exist. The only self-check for the retained scripts is `Script\p4_linA.py --selftest`.
+- The finite-source numerical regression check is `python Script/p2_finite.py validate`. The retained P4 self-check is `python Script/p4_linA.py --selftest`.
 
 ## Layout
 - `data\`, `docs\`, `archive\` and the run-output folder are gitignored.
 - `Lens\` holds the CODE V `.seq`, `.len` and `.env` files.
+- `data/p2_raytrace/` holds retained finite-source reference, held-out, and historical ray data. Reproducing new optical rays requires CODE V. Calibration, tracking, and validation from saved rays run in Python.
+- `figures/` contains experimental recordings and fixation analysis alongside optical figures. The measured data and the simulated validation have distinct origins.
