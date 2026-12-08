@@ -5,3 +5,9 @@ data/
 docs/
 archive/
 runs/
+
+# Raw recordings and exported datasets
+*.mkv
+*.pkl
+*.pickle
+*.csv
