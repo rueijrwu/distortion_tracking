@@ -12,6 +12,8 @@ from uuid import uuid4
 
 import numpy as np
 
+from p2_finite_trace_io import NAMES
+
 
 def _candidates(target, good, limit=24):
     """Use four nearest same-translation angles, then nearby translations."""
@@ -62,9 +64,9 @@ def recover_joint(result, seeds, max_stop, directory, run_macro, candidates=None
     channel_keys = sorted(set(seeds) & set(max_stop))
     for key in channel_keys:
         prefix, field_text = key.split("_f", 1)
-        if prefix not in ("p11", "p12", "p21", "p22") or field_text not in ("1", "2"):
+        if prefix not in NAMES or field_text not in ("1", "2"):
             raise ValueError(f"Unrecognized channel key: {key}")
-        zoom, field = ("p11", "p12", "p21", "p22").index(prefix) + 1, int(field_text)
+        zoom, field = NAMES.index(prefix) + 1, int(field_text)
         status = np.asarray(result[f"{key}_rer"])
         seed_array = np.asarray(seeds[key])
         stop_array = np.asarray(max_stop[key])

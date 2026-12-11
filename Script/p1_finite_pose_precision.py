@@ -15,7 +15,7 @@ import numpy as np
 from p1_finite_analytic_calibration import Eye, LENS_SHA256, OUTPUT, REFERENCE, ROOT, predict_p1
 
 
-CHANNELS = (("p11", 1), ("p11", 2), ("p12", 1), ("p12", 2))
+CHANNELS = (("p1y1", 1), ("p1y2", 1), ("p1x1", 1), ("p1x2", 1))
 DEFAULT_NOISE_NM = 50.0
 # A one-unit perturbation of the Jacobian columns is one arcmin or one µm.
 PARAMETER_UNIT = np.array([1/60, 1/60, 0.001, 0.001])
@@ -212,7 +212,7 @@ def write_grid(path, poses, visible, rank, singular, std, gaze, worst_axis, tran
     with path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(("ade_deg", "bde_deg", "xde_mm", "yde_mm",
-                         "p11_f1_visible", "p11_f2_visible", "p12_f1_visible", "p12_f2_visible",
+                         "p1y1_f1_visible", "p1y2_f1_visible", "p1x1_f1_visible", "p1x2_f1_visible",
                          "rank", "smallest_singular_value", "centroid_sigma_nm",
                          "ade_sigma_arcmin", "bde_sigma_arcmin", "xde_sigma_um", "yde_sigma_um",
                          "gaze_rms_arcmin", "gaze_worst_axis_sigma_arcmin", "translation_rms_um",

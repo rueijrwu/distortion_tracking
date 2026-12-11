@@ -11,7 +11,7 @@ from p2_finite_raytrace import LENS, ROOT, run_macro
 from p2_finite_trace_io import CHANNELS, NAMES, write_pickle
 
 
-OUTPUT = ROOT / "data/p2_raytrace/p2_finite_four_zoom_xyde_ade_bde_3x3x51x51.pkl"
+OUTPUT = ROOT / "data/p2_raytrace/p2_finite_eight_zoom_xyde_ade_bde_3x3x51x51.pkl"
 RUNS = ROOT / "runs/p2_joint"
 OFFSETS = np.arange(-1, 2, dtype=float)
 ANGLES = np.arange(-25, 26, dtype=float)
@@ -110,7 +110,8 @@ def main(output=OUTPUT, runs=RUNS):
         directory = Path(tmp)
         rows, macro = directory / "r.txt", directory / "joint.seq"
         macro.write_text(make_macro(rows), encoding="ascii")
-        print("Tracing 23,409 joint poses (187,272 chief rays)", flush=True)
+        n_poses = int(np.prod(SHAPE))
+        print(f"Tracing {n_poses:,} joint poses ({n_poses * len(CHANNELS):,} chief rays)", flush=True)
         run_macro(macro)
         result, seeds, stop = unpack(rows)
         recover_joint(result, seeds, stop, directory, run_macro)

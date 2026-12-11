@@ -15,11 +15,22 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REFERENCE = ROOT / "data/p2_raytrace/p2_finite_four_zoom_xyde_ade_bde_3x3x51x51.pkl"
+REFERENCE = ROOT / "data/p2_raytrace/p2_finite_eight_zoom_xyde_ade_bde_3x3x51x51.pkl"
 OUTPUT = ROOT / "runs/p2_finite_normal_plot"
-LENS_SHA256 = "8768d88a85473fcc57166b8b3fcddadd1bf098abf1b133c6e172c8ca77788335"
-VIEW_ANGLES_DEG = {"p11": -60.0, "p12": 60.0}
-FIELD_X_MM = {1: 2.0, 2: -2.0}
+LENS_SHA256 = "ebc68be26ac2b82d4af184fdb1179b2b1d275b47601879a9c831edd7baeca441"
+PIVOT_DEPTH_MM = 13.8
+ARM_RADIUS_MM = 30.8
+CAMERA_YDE_MM = 3.617758295882168
+CAMERA_XDE_MM = 3.617758295882
+# Each arm specifies (ade_s1_deg, bde_s1_deg, xde_s8_mm, yde_s8_mm, ade_s8_deg, bde_s8_deg).
+ARM_SPECS = {
+    "y1": (-35.0, 0.0, 0.0, CAMERA_YDE_MM, 35.0, 0.0),
+    "y2": (35.0, 0.0, 0.0, -CAMERA_YDE_MM, -35.0, 0.0),
+    "x1": (0.0, -35.0, -CAMERA_XDE_MM, 0.0, 0.0, 35.0),
+    "x2": (0.0, 35.0, CAMERA_XDE_MM, 0.0, 0.0, -35.0),
+}
+VIEW_ANGLES_DEG = {f"p1{arm}": spec for arm, spec in ARM_SPECS.items()}
+FIELD_X_MM = {1: 0.0}
 
 
 @dataclass(frozen=True)
@@ -27,7 +38,7 @@ class Eye:
     radius_mm: float = 7.77
     conic: float = -0.15
     pivot_depth_mm: float = 13.8
-    clear_radius_mm: float = 5.0
+    clear_radius_mm: float = 7.0
 
 
 @dataclass(frozen=True)
@@ -71,9 +82,26 @@ def unit(v):
 
 def reflection_point(source, stop, eye):
     """Find the front-sag stationary point of |p-source| + |p-stop| in eye axes."""
-    xy = np.zeros_like(source[..., :2])
     radius, shape = eye.radius_mm, 1.0 + eye.conic
-    for _ in range(35):
+    max_rho = (0.9995 * radius / np.sqrt(shape)) if shape > 0 else np.inf
+    center = np.array([0.0, 0.0, radius])
+    bisector = unit(unit(source - center) + unit(stop - center))
+    xy = radius * bisector[..., :2]
+    if np.isfinite(max_rho):
+        r0 = np.linalg.norm(xy, axis=-1, keepdims=True)
+        xy = np.where(r0 > 0.85 * max_rho, xy * (0.85 * max_rho / np.maximum(r0, 1e-12)), xy)
+
+    def path_length(xy_cand):
+        rho2_c = np.sum(xy_cand * xy_cand, axis=-1)
+        rad_c = radius**2 - shape * rho2_c
+        valid_c = rad_c > 0
+        w_c = np.sqrt(np.where(valid_c, rad_c, 1.0))
+        z_c = rho2_c / (radius + w_c)
+        p_c = np.concatenate((xy_cand, z_c[..., None]), axis=-1)
+        val = np.linalg.norm(p_c - source, axis=-1) + np.linalg.norm(p_c - stop, axis=-1)
+        return np.where(valid_c, val, np.inf)
+
+    for _ in range(80):
         rho2 = np.sum(xy * xy, axis=-1)
         radicand = radius**2 - shape * rho2
         if np.any(radicand <= 0):
@@ -87,9 +115,11 @@ def reflection_point(source, stop, eye):
 
         gradient = np.zeros_like(xy)
         hessian = np.zeros_like(first_form)
+        current_len = np.zeros_like(rho2)
         for end in (source, stop):
             delta = p - end
             distance = np.linalg.norm(delta, axis=-1)
+            current_len += distance
             direction = delta / distance[..., None]
             tangent = direction[..., :2] + direction[..., 2, None] * sag_gradient
             gradient += tangent
@@ -97,10 +127,21 @@ def reflection_point(source, stop, eye):
             hessian += direction[..., 2, None, None] * sag_hessian
         if np.max(np.abs(gradient)) < 5e-14:
             break
-        step = np.linalg.solve(hessian, gradient[..., None])[..., 0]
-        # Limit the first steps for oblique initial guesses. Only the front branch is visible.
+        tr = hessian[..., 0, 0] + hessian[..., 1, 1]
+        det = hessian[..., 0, 0] * hessian[..., 1, 1] - hessian[..., 0, 1] * hessian[..., 1, 0]
+        lam_min = 0.5 * tr - np.sqrt(np.maximum(0.0, 0.25 * tr * tr - det))
+        reg = np.maximum(0.0, 1e-6 - lam_min)
+        reg_h = hessian + reg[..., None, None] * np.eye(2)
+        step = np.linalg.solve(reg_h, gradient[..., None])[..., 0]
         step_scale = np.maximum(1.0, np.linalg.norm(step, axis=-1) / (0.3 * radius))
-        xy -= step / step_scale[..., None]
+        delta = step / step_scale[..., None]
+        for _ in range(30):
+            cand = xy - delta
+            improve = path_length(cand) <= current_len + 1e-14
+            if np.all(improve):
+                break
+            delta = np.where(improve[..., None], delta, 0.5 * delta)
+        xy = xy - delta
     else:
         raise RuntimeError("The conic reflection solve did not converge.")
 
@@ -162,23 +203,47 @@ def trace_chief_ray(ade_deg, bde_deg, source_xyz_mm, camera, eye=Eye(), *,
     return ChiefRay(p, stop_xy, d_camera, sensor_xy, within)
 
 
-def bench_geometry(arm_angle_deg, field):
-    """Finite source and calibrated camera in the neutral anterior-vertex frame."""
-    alpha = np.deg2rad(arm_angle_deg)
-    s, c = np.sin(alpha), np.cos(alpha)
-    # SO and S9 lie 17 mm from the neutral vertex along the opposing bench arms.
-    source = np.array([FIELD_X_MM[field], 17.0 * s, -17.0 * c])
+def arm_frames(arm_spec, field=1):
+    """Finite source, source axes, and calibrated camera in the neutral S2 frame."""
+    if field not in FIELD_X_MM:
+        raise ValueError(f"Unsupported source field {field!r}; expected one of {tuple(FIELD_X_MM)}.")
+    if isinstance(arm_spec, str):
+        arm_spec = VIEW_ANGLES_DEG.get(arm_spec, ARM_SPECS.get(arm_spec))
+        if arm_spec is None:
+            raise KeyError(f"Unknown arm specification {arm_spec!r}.")
+    elif isinstance(arm_spec, (int, float, np.floating)):
+        yde_cam = CAMERA_YDE_MM if arm_spec < 0 else (-CAMERA_YDE_MM if arm_spec > 0 else 0.0)
+        arm_spec = (float(arm_spec), 0.0, 0.0, yde_cam, -float(arm_spec), 0.0)
+    ade_s1, bde_s1, xde_s8, yde_s8, ade_s8, bde_s8 = arm_spec
+    a1, b1 = np.deg2rad(ade_s1), np.deg2rad(bde_s1)
+    source_axes = rotate_y(rotate_x(np.eye(3), a1), b1)
+    # SO lies 30.8 mm from S1 ("SRC_RC"), which sits at (0, 0, 13.8) in S2.
+    source = (
+        np.array([0.0, 0.0, PIVOT_DEPTH_MM])
+        + FIELD_X_MM[field] * source_axes[0]
+        - ARM_RADIUS_MM * source_axes[2]
+    )
+    # S8 ("CAM_RC") sits at (XDE_S8, YDE_S8, 13.8) in S2 and advances THI_S8 = -30.8 mm to S9.
+    a8, b8 = np.deg2rad(ade_s8), np.deg2rad(bde_s8)
+    cam_axes = rotate_x(rotate_y(np.eye(3), -b8), -a8)
+    stop = np.array([xde_s8, yde_s8, PIVOT_DEPTH_MM]) - ARM_RADIUS_MM * cam_axes[2]
     camera = Camera(
-        stop_xyz_mm=np.array([0.0, -17.0 * s, -17.0 * c]),
-        axes=np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]),
+        stop_xyz_mm=stop,
+        axes=cam_axes,
         focal_length_mm=-5.83,
         back_focal_length_mm=-3.2,
-        rear_vertex_to_sensor_mm=-5.704301867483577,
+        rear_vertex_to_sensor_mm=-5.70370497261885,
     )
+    return source, source_axes, camera
+
+
+def bench_geometry(arm_spec, field=1):
+    """Finite source and calibrated camera in the neutral anterior-vertex frame."""
+    source, _, camera = arm_frames(arm_spec, field)
     return source, camera
 
 
-def predict_p1(ade_deg, bde_deg, view="p11", field=1, eye=Eye(), *, xde_mm=0.0, yde_mm=0.0):
+def predict_p1(ade_deg, bde_deg, view="p1y1", field=1, eye=Eye(), *, xde_mm=0.0, yde_mm=0.0):
     """Use the source, stop, camera module, and sensor of Lens/p2_finite.seq."""
     source, camera = bench_geometry(VIEW_ANGLES_DEG[view], field)
     return trace_chief_ray(ade_deg, bde_deg, source, camera, eye, xde_mm=xde_mm, yde_mm=yde_mm)
@@ -233,7 +298,7 @@ def read_reference(path):
         data = pickle.load(file)
     meta = data["metadata"]
     if meta["lens_sha256"].lower() != LENS_SHA256 or meta["stop_surface"] != 9:
-        raise ValueError("This comparison requires the nominal four-zoom S9 lens prescription.")
+        raise ValueError("This comparison requires the nominal S9 lens prescription.")
     shifts = []
     for axis in ("xde_mm", "yde_mm"):
         indices = np.flatnonzero(np.asarray(data[axis]) == 0.0)
@@ -285,8 +350,8 @@ def plot_comparison(path, ade, bde, rays, reference, max_error_nm, all_inside):
     zero_ade = np.flatnonzero(ade == 0).item()
     zero_bde = np.flatnonzero(bde == 0).item()
     for ax, angles, idx, keys, labels, component in (
-        (axes[0], bde, (zero_ade, slice(None)), [("p11", 1), ("p11", 2)], ["F1", "F2"], 0),
-        (axes[1], ade, (slice(None), zero_bde), [("p11", 1), ("p12", 1)], ["P11", "P12"], 1),
+        (axes[0], bde, (zero_ade, slice(None)), [("p1x1", 1), ("p1x2", 1)], ["P1X1", "P1X2"], 0),
+        (axes[1], ade, (slice(None), zero_bde), [("p1y1", 1), ("p1y2", 1)], ["P1Y1", "P1Y2"], 1),
     ):
         for key, name, color in zip(keys, labels, ("#326596", "#b65330")):
             predicted = 1000 * rays[key].sensor_xy_mm[idx][..., component]
@@ -296,7 +361,7 @@ def plot_comparison(path, ade, bde, rays, reference, max_error_nm, all_inside):
                     markerfacecolor="none", label=f"{name} CODE V")
         ax.grid(color="#d9d9d9", linewidth=0.7)
         ax.legend(fontsize=8)
-    axes[0].set(xlabel="BDE (deg)", ylabel="Image X (µm)", title="P11 at ADE = 0°")
+    axes[0].set(xlabel="BDE (deg)", ylabel="Image X (µm)", title="F1 at ADE = 0°")
     axes[1].set(xlabel="ADE (deg)", ylabel="Image Y (µm)", title="F1 at BDE = 0°")
     ax = axes[2]
     ax.set_facecolor("#e3e3e3")
@@ -327,7 +392,7 @@ def validate(reference_path, output_dir):
     plot_comparison(figure, ade, bde, rays, reference, errors.max(axis=0), all_inside)
 
     print(f"{a.size} gazes, {errors.size} P1 chief rays, {np.count_nonzero(~inside)} outside S4.")
-    print(f"All four reflections fall inside S4 at {all_inside.sum()} gazes.")
+    print(f"All {len(rays)} reflections fall inside S4 at {all_inside.sum()} gazes.")
     print(f"Maximum analytical stop intercept radius is {stop_max:.6g} mm.")
     for k, err in errors_nm.items():
         print(f"{k[0].upper()} F{k[1]} has XY RMS {np.sqrt(np.mean(err**2)):.6g} nm"
@@ -342,8 +407,11 @@ def validate(reference_path, output_dir):
     targets = (-20, -10, 0, 10, 20)
     selected_a = [ade[np.abs(ade - value).argmin()] for value in targets]
     selected_b = [bde[np.abs(bde - value).argmin()] for value in targets]
-    selected = np.isin(a, selected_a) & np.isin(b, selected_b) & all_inside
-    observations = {k: xy[selected] for k, xy in reference.items()}
+    selected = np.isin(a, selected_a) & np.isin(b, selected_b)
+    observations = {
+        k: np.where(rays[k].inside_clear_aperture[selected, None], xy[selected], np.nan)
+        for k, xy in reference.items()
+    }
     initial = Eye(radius_mm=8.0, conic=-0.40, pivot_depth_mm=14.5)
     recovered = fit_biometry(a[selected], b[selected], observations, initial)
     withheld_errors = []

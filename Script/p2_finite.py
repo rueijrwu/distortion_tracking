@@ -16,7 +16,8 @@ import numpy as np
 
 from p1_p2_finite_calibration import (BACK_CHANNELS, FRONT_CHANNELS, Cornea,
                                       calibrate_cornea, fit_reference_eye, measured_channels, native_spots)
-from p2_finite_native import BiconicCornea, NativeTracker, make_tracker, model_backend, read_calibration, select_backend
+from p2_finite_native import (BiconicCornea, NativeTracker, default_rig_config, make_tracker,
+                              model_backend, read_calibration, rig_to_dict, select_backend)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,8 +37,9 @@ def lens_hash():
 def save_model(path, cornea, source):
     """Persist all physical parameters and identify the calibrated instrument."""
     path = Path(path)
+    rig = default_rig_config()
     payload = {"version": 1, "lens_sha256": lens_hash(), "spots": SPOT_NAMES,
-               "cornea": asdict(cornea), "calibration_source": source}
+               "rig": rig_to_dict(rig), "cornea": asdict(cornea), "calibration_source": source}
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as directory:
         staged = Path(directory) / path.name
@@ -54,15 +56,16 @@ def load_measurements(path, *, calibration=False):
     """Read labeled raw spots, with optional detection masks and known calibration gazes."""
     with np.load(path, allow_pickle=False) as data:
         xy = np.asarray(data["xy_mm"], dtype=float)
-        if xy.ndim != 3 or xy.shape[1:] != (8, 2) or len(xy) == 0:
-            raise ValueError("xy_mm must contain at least one frame with eight X/Y pairs.")
+        n_spots = len(SPOT_NAMES)
+        if xy.ndim != 3 or xy.shape[1:] != (n_spots, 2) or len(xy) == 0:
+            raise ValueError(f"xy_mm must contain at least one frame with {n_spots} X/Y pairs.")
         if "channels" in data and data["channels"].tolist() != list(SPOT_NAMES):
             raise ValueError(f"Expected spot order {', '.join(SPOT_NAMES)}.")
         valid = np.all(np.isfinite(xy), axis=-1)
         if "visible" in data:
             visible = data["visible"]
             if visible.shape != valid.shape or visible.dtype != bool:
-                raise ValueError("visible must be a boolean array of shape (frames, 8).")
+                raise ValueError(f"visible must be a boolean array of shape (frames, {n_spots}).")
             valid &= visible
         angles = np.asarray(data["gaze_deg"], dtype=float) if calibration else None
     if calibration and (angles.shape != (len(xy), 2) or not np.all(np.isfinite(angles))):

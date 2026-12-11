@@ -9,11 +9,12 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from p1_finite_analytic_calibration import Eye, bench_geometry, rotate_x, rotate_y, trace_chief_ray, unit
+from p1_finite_analytic_calibration import (ARM_SPECS, Eye, arm_frames, rotate_x, rotate_y,
+                                             trace_chief_ray, unit)
 
 
-ARMS = {"p21": -60.0, "p22": 60.0}
-CHANNELS = tuple((view, field) for view in ARMS for field in (1, 2))
+ARMS = {f"p2{arm}": spec for arm, spec in ARM_SPECS.items()}
+CHANNELS = tuple((view, 1) for view in ARMS)
 
 
 @dataclass(frozen=True)
@@ -25,7 +26,7 @@ class Cornea:
     back_conic: float = -0.275
     index: float = 1.36873
     pivot_depth_mm: float = 13.8
-    clear_radius_mm: float = 5.0
+    clear_radius_mm: float = 7.0
 
 
 @dataclass(frozen=True)
@@ -81,10 +82,7 @@ class ReverseP2Path:
         self.eye = eye
         self.a, self.b, tx, ty = np.moveaxis(np.asarray(poses, dtype=float), -1, 0)
         self.a, self.b = np.deg2rad(self.a), np.deg2rad(self.b)
-        self.source, self.camera = bench_geometry(ARMS[view], field)
-        angle = np.deg2rad(ARMS[view])
-        c, s = np.cos(angle), np.sin(angle)
-        self.source_axes = np.array([[1, 0, 0], [0, c, s], [0, -s, c]])
+        self.source, self.source_axes, self.camera = arm_frames(ARMS[view], field)
         self.pivot = np.array([0.0, 0.0, eye.pivot_depth_mm])
         self.moved = self.pivot + np.stack((tx, ty, np.zeros_like(tx)), axis=-1)
         self.stop_eye = self.pivot + self.to_eye(self.camera.stop_xyz_mm - self.moved)
@@ -118,26 +116,28 @@ class ReverseP2Path:
         return miss, radii
 
 
-def predict_p2(ade_deg, bde_deg, view="p21", field=1, eye=Cornea(), *, xde_mm=0.0, yde_mm=0.0):
+def predict_p2(ade_deg, bde_deg, view="p2y1", field=1, eye=Cornea(), *, xde_mm=0.0, yde_mm=0.0):
     """Predict P2 without CODE V, sensor observations, a fitted mirror, or a fitted polynomial."""
     a, b, tx, ty = np.broadcast_arrays(ade_deg, bde_deg, xde_mm, yde_mm)
     path = ReverseP2Path(np.stack((a, b, tx, ty), axis=-1), view, field, eye)
     vertex = np.array([0.0, 0.0, eye.thickness_mm])
-    bare_back = Eye(eye.back_radius_mm, eye.back_conic, eye.pivot_depth_mm-eye.thickness_mm)
+    bare_back = Eye(eye.back_radius_mm, eye.back_conic, eye.pivot_depth_mm-eye.thickness_mm,
+                    eye.clear_radius_mm)
     # A bare posterior mirror is only a geometric initial guess for the two slopes.
     seed = trace_chief_ray(a, b, path.source-vertex,
                            replace(path.camera, stop_xyz_mm=path.camera.stop_xyz_mm-vertex),
                            bare_back, xde_mm=tx, yde_mm=ty).stop_local_direction
     slopes = seed[..., :2] / seed[..., 2, None]
     step = 1e-6
-    for _ in range(15):
+    for _ in range(25):
         miss, radii = path.propagate(slopes)
         if np.max(np.linalg.norm(miss, axis=-1)) < 1e-10:
-            # S4 and S5 specify CIR 5. S6 is the return profile copy without a CIR.
+            # S4 and S5 specify CIR 7. S6 is the return profile copy without a CIR.
             clear = np.max(radii[..., :2], axis=-1) <= eye.clear_radius_mm
             return P2Ray(path.scale*slopes, miss, radii, clear)
         jac = np.stack([(path.propagate(slopes + perturbation)[0] - miss) / step
                         for perturbation in np.eye(2)*step], axis=-1)
         delta = np.linalg.solve(jac, miss[..., None])[..., 0]
-        slopes = slopes - delta
+        scale_step = np.maximum(1.0, np.linalg.norm(delta, axis=-1) / 0.15)
+        slopes = slopes - delta / scale_step[..., None]
     raise RuntimeError("The P2 ray did not hit the specified LED within 1e-10 mm.")

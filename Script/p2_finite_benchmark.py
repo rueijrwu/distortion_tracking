@@ -35,7 +35,7 @@ def benchmark(cornea, fixture, output, count=1024, noise_nm=75., seed=20261209):
     motion_xy, motion_visible = native_spots(path, cornea)
     # A detector occasionally drops a labeled spot in this trajectory.
     for i in range(0, count, 7):
-        motion_visible[i, (i//7) % 8] = False
+        motion_visible[i, (i//7) % motion_visible.shape[1]] = False
     motion_xy = noisy(motion_xy, motion_visible)
     cut_ids = [int(spread[0])]
     for _ in range(1, count):

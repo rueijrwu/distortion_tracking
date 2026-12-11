@@ -34,7 +34,14 @@ with NativeTracker.from_file("calibrated_cornea.json") as tracker:
         ade_deg, bde_deg, xde_mm, yde_mm = result.pose
 ```
 
-The native `predict` and `linearize` methods accept the same four-element pose. They return sensor positions and the aperture mask, with a 16-by-4 sensitivity matrix available from `linearize`. Calibration of a rotationally symmetric eye runs offline through [the finite-eye entry point](../Script/p2_finite.py).
+The native `predict` and `linearize` methods accept the same four-element pose. They return sensor positions and the aperture mask, with a `(2 * spot_count)`-by-4 sensitivity matrix available from `linearize`. Calibration of a rotationally symmetric eye runs offline through [the finite-eye entry point](../Script/p2_finite.py).
+
+## Rig-independent source and camera configuration
+
+The C++ forward model and inverse solver contain no hardcoded source or camera positions, angles, sensor scales, or channel counts. Configure any rig of `2` to `16` channels using `p2f_source`, `p2f_camera`, `p2f_channel`, and `p2f_rig` in C/C++, or `SourceConfig`, `CameraConfig`, `ChannelConfig`, and `RigConfig` in Python. Each source and camera is specified by its 3D position (`mm`) and CODE V tilt angles `(ade_deg, bde_deg, cde_deg)` in the neutral corneal-apex bench frame (`S2`, `+Z` into the eye, local-to-bench `Rx(-ADE) Ry(-BDE) Rz(-CDE)`), plus each camera's signed rear-nodal-to-sensor scale `sensor_scale_mm` and each channel's reflection surface (`posterior = 0` for P1, `1` for P2).
+
+- In C/C++, call `p2f_create_with_rig(&cornea, &rig, &tracker)` or `p2f_create_biconic_with_rig(&biconic, &rig, &tracker)`. Call `p2f_default_rig(channels, &rig)` (or the 2-argument `p2f_create`) to use the nominal 8-zoom `±35°` XY-cross preset.
+- In Python, pass `rig=RigConfig(...)` to `NativeTracker(cornea, rig=rig)`. `Script/p2_finite.py calibrate` writes the active `"rig"` block into `calibrated_cornea.json`, and `NativeTracker.from_file(...)` loads both corneal biometry and rig configuration automatically.
 
 ## Independent corneal meridians and rotation axes
 
@@ -72,7 +79,7 @@ Changing XDE and YDE in `predict` then translates this rigid calibrated eye with
 
 ## What each frame contains
 
-The input has eight spots, each with sensor X and Y in millimetres. Keep the order `P11/F1, P11/F2, P12/F1, P12/F2, P21/F1, P21/F2, P22/F1, P22/F2`. Mark missing spots with a visibility mask or NaN coordinates. The outputs are ADE and BDE in degrees, followed by XDE and YDE in millimetres. XDE and YDE describe rigid displacement of the eye relative to the rig.
+For the nominal 8-zoom `±35°` XY-cross rig, each frame has eight spots in sensor millimetres: `P1Y1/F1, P1Y2/F1, P1X1/F1, P1X2/F1, P2Y1/F1, P2Y2/F1, P2X1/F1, P2X2/F1`. Custom `p2f_rig` / `RigConfig` setups supply `spot_count` (`2..16`) spots in their configured channel order. Mark missing spots with a visibility mask or NaN coordinates. The outputs are ADE and BDE in degrees, followed by XDE and YDE in millimetres. XDE and YDE describe rigid displacement of the eye relative to the rig.
 
 The fit uses each visible centroid individually. At each trial pose the solver predicts the same spots, computes their derivatives, and adjusts the four pose values to minimize squared sensor errors. A model-specific lookup table supplies blind initial guesses. Passing the previous successful pose also gives the solver a nearby starting point. The library can reacquire after a large movement. A rank-deficient observation returns a failure, and a weak but full-rank observation can have large uncertainty. A successful result includes its sensor residual RMS so the caller can assess fit quality. The optional centroid noise is one standard deviation per sensor coordinate.
 
@@ -83,4 +90,4 @@ python Script/p2_finite.py validate --backend native --model runs/p2_finite/cali
 python Script/p2_finite.py benchmark --frames 2048
 ```
 
-On the Ryzen 5 5600 test workstation, the final Release build took 0.086 ms median and 0.157 ms at the 99th percentile for 2,048 continuous frames of the axisymmetric reference eye, including Python binding overhead and uncertainty estimation. One frame took 1.615 ms. Blind starts took 0.116 ms median and 0.339 ms at the 99th percentile. The timing starts with centroids available in memory. The model-specific initialization took 18.6 ms once. In the 75 nm per-coordinate noise test, the native solver reproduced the Python result of 0.6062 arcmin gaze RMS and 1.1743 µm translation RMS across 384 independently perturbed frames on 32 off-grid poses.
+On the test workstation, the ABI-v2 Release build for the 8-zoom `±35°` XY-cross rig took **0.093 ms median** and **0.172 ms at the 99th percentile** for 2,048 continuous frames (`2,047/2,048` within `1 ms`), including Python binding overhead and uncertainty estimation. Blind starts took **0.111 ms median** and **0.229 ms at the 99th percentile**, and model-specific initialization took `14.8 ms` once. In the `75 nm` per-coordinate noise test across all 40 independent off-grid CODE V poses (`480/480` frames solved), the native solver achieved **0.5916 arcmin pooled gaze RMS** (`0.6243'` on the 32 spread poses, `0.4370'` on the 8 aperture-transition poses) and **1.0311 µm pooled 2D translation RMS** (`1.0906 µm` spread, `0.7476 µm` aperture). The same binary reproduced the saved `±60°` two-field biconic CODE V check (`0.000108 nm` P1 max, `0.000737 nm` P2 max) purely through `RigConfig` without recompilation.

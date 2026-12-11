@@ -7,9 +7,10 @@ from uuid import uuid4
 import numpy as np
 
 
-NAMES = ("p11", "p12", "p21", "p22")
+NAMES = ("p1y1", "p1y2", "p1x1", "p1x2", "p2y1", "p2y2", "p2x1", "p2x2")
+FIELDS = (1,)
 CHANNELS = [(zoom, field, f"{name}f{field}") for zoom, name in enumerate(NAMES, 1)
-            for field in (1, 2)]
+            for field in FIELDS]
 
 
 def read_pickle(path):

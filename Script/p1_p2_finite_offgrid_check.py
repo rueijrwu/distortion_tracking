@@ -19,9 +19,11 @@ from p2_finite_native import make_tracker
 
 ROOT = Path(__file__).resolve().parents[1]
 LENS = ROOT / "Lens/p2_finite.seq"
-DEFAULT_AIM_FIXTURE = ROOT / "data/p2_raytrace/p1_p2_finite_offgrid_40poses.npz"
-FIXTURE = DEFAULT_AIM_FIXTURE.with_name("p1_p2_finite_offgrid_40poses_continued.npz")
+DEFAULT_AIM_FIXTURE = ROOT / "data/p2_raytrace/p1_p2_finite_eight_zoom_offgrid_40poses.npz"
+FIXTURE = DEFAULT_AIM_FIXTURE.with_name("p1_p2_finite_eight_zoom_offgrid_40poses_continued.npz")
 CHANNELS = FRONT_CHANNELS + BACK_CHANNELS
+ZOOM_BY_VIEW = {view: idx for idx, (view, _) in enumerate(CHANNELS, 1)}
+CLEAR_RADIUS_MM = 7.0
 POSE_NAMES = ("ade_deg", "bde_deg", "xde_mm", "yde_mm")
 SEED = 20261208
 
@@ -38,8 +40,9 @@ def validation_design():
                                     np.full_like(a_abs, .93 * b_sign),
                                     np.full_like(a_abs, -.94 * a_sign)))
             _, visible = native_spots(path, Cornea())
-            has_front = np.any(visible[:, :4], axis=1)
-            crossing = np.flatnonzero(has_front[:-1] & ~has_front[1:])
+            n_front = len(FRONT_CHANNELS)
+            front_count = visible[:, :n_front].sum(axis=1)
+            crossing = np.flatnonzero(front_count[:-1] > front_count[1:])
             if not len(crossing):
                 raise RuntimeError("No P1 aperture transition on the prescribed edge path.")
             i = crossing[0]
@@ -76,7 +79,7 @@ def write_matrices(output_dir, poses, groups):
 def make_trace_macro(poses, rows, *, continue_from_neutral=False):
     """Trace every zoom and field, using stop-centered continuation from neutral when requested."""
     lines = ["LCL NUM ^i ^ta ^tb ^tx ^ty ^pa ^pb ^px ^py ^ca ^cb ^cx ^cy",
-             "LCL NUM ^r ^bad ^retry ^k ^dx ^dy ^q ^u ^v ^x4 ^y4 ^x5 ^y5 ^sx ^sy",
+             "LCL NUM ^r ^bad ^retry ^k ^dx ^dy ^q ^u ^v ^x4 ^y4 ^x5 ^y5 ^sx ^sy ^has",
              f'OPE NEW U^1 "{rows}"', "OUT N", f"FOR ^i 1 {len(poses)} 1"]
     for i, (a, b, x, y) in enumerate(poses, 1):
         lines += [f"IF ^i = {i}", f"^ta == {a:.7f}", f"^tb == {b:.7f}",
@@ -86,20 +89,24 @@ def make_trace_macro(poses, rows, *, continue_from_neutral=False):
 
     lines += move("^ta", "^tb", "^tx", "^ty")
     write = 'WRI U^1 Q"' + " ".join(["'3e.22e'"] * 11) + '" '
-    for iz, (_, field) in enumerate(CHANNELS):
-        z = 1 + iz // 2
+    for view, field in CHANNELS:
+        z = ZOOM_BY_VIEW[view]
         ray = f"r1 f{field} z{z}"
-        aim = f"CRA W1 Z{z} F{field} 0 0"
+        aim = f"W1 Z{z} F{field}"
         trace = [f"RSI {ray}", "^r == (RER)", "^bad == 1", "^dx == 0", "^dy == 0",
                  "IF ^r = 0", f"^dx == (x {ray} s9)", f"^dy == (y {ray} s9)",
                  "^q == ^dx*^dx + ^dy*^dy", "IF ^q > 1e-12", "^bad == 1", "ELSE",
                  "^bad == 0", f"^sx == (x {ray} s1)", f"^sy == (y {ray} s1)",
                  "END IF", "END IF"]
-        first = ["^bad == 1"] if continue_from_neutral else [aim + " 0 0", *trace]
-        lines += ["^retry == 0", "^sx == 0", "^sy == 0", *first,
-                  "IF ^bad = 1", "^retry == 1", "^sx == 0", "^sy == 0", "FOR ^k 0 8 1",
+        first = ["^bad == 1"] if continue_from_neutral else [*trace]
+        lines += ["^retry == 0", "^has == 0", "^sx == 0", "^sy == 0", *first,
+                  "IF ^bad = 1", "^retry == 1", "^has == 0", "^sx == 0", "^sy == 0", "FOR ^k 0 8 1",
                   "^ca == ^ta*^k/8", "^cb == ^tb*^k/8", "^cx == ^tx*^k/8", "^cy == ^ty*^k/8",
-                  *move("^ca", "^cb", "^cx", "^cy"), aim + " ^sx ^sy", *trace,
+                  *move("^ca", "^cb", "^cx", "^cy"),
+                  "IF ^has = 1", f"CRA {aim} 0 0 ^sx ^sy", "END IF",
+                  *trace,
+                  "IF ^has = 1", f"DEL CRA {aim}", "END IF",
+                  "IF ^bad = 0", "^has == 1", "END IF",
                   "END FOR", "END IF", "^u == 0", "^v == 0", "^x4 == 0", "^y4 == 0",
                   "^x5 == 0", "^y5 == 0", "IF ^bad = 0", f"^u == (x {ray} si)",
                   f"^v == (y {ray} si)", f"^x4 == (x {ray} s4)", f"^y4 == (y {ray} s4)",
@@ -125,7 +132,7 @@ def acquire(poses, groups, destination, *, continue_from_neutral=False, scratch=
         run_macro(macro)
         data = np.loadtxt(rows).reshape(len(poses), len(CHANNELS), 2, 11)
     h, rays = data[:, :, 0], data[:, :, 1]
-    expected = np.array([[(i, j//2+1, f) for j, (_, f) in enumerate(CHANNELS)]
+    expected = np.array([[(i, ZOOM_BY_VIEW[v], f) for v, f in CHANNELS]
                          for i in range(1, len(poses) + 1)])
     if not np.array_equal(h[:, :, :3], expected) or not np.array_equal(rays[:, :, :3], expected):
         raise ValueError("Incomplete or out-of-order CODE V channel IDs.")
@@ -137,9 +144,10 @@ def acquire(poses, groups, destination, *, continue_from_neutral=False, scratch=
     xy = np.where(traced[:, :, None], rays[:, :, 3:5], np.nan)
     s4, s5 = rays[:, :, 5:7], rays[:, :, 7:9]
     # The front reflects P1. P2 refracts at the front and reflects at the back.
-    # These physical surfaces both have CIR 5.0; the return front S6 has no CIR.
-    visible = traced & (np.linalg.norm(s4, axis=-1) <= 5.0)
-    visible[:, 4:] &= np.linalg.norm(s5[:, 4:], axis=-1) <= 5.0
+    # These physical surfaces both have CIR 7.0; the return front S6 has no CIR.
+    n_front = len(FRONT_CHANNELS)
+    visible = traced & (np.linalg.norm(s4, axis=-1) <= CLEAR_RADIUS_MM)
+    visible[:, n_front:] &= np.linalg.norm(s5[:, n_front:], axis=-1) <= CLEAR_RADIUS_MM
     with TemporaryDirectory(dir=destination.parent) as directory:
         tmp = Path(directory) / destination.name
         np.savez_compressed(tmp, poses=poses, groups=groups, readback=h[:, :, 3:7], xy_mm=xy,
@@ -192,14 +200,15 @@ def score(fixture, output_dir, noise_nm, trials, workers, *, cornea=None, backen
         model_xy, model_clear, j = pose_jacobian(poses, cornea)
     comparable = traced & visible & model_clear
     distance_nm = 1e6 * np.linalg.norm(xy - model_xy, axis=-1)
-    for label, sl in (("P1", slice(0, 4)), ("P2", slice(4, 8))):
+    n_front = len(FRONT_CHANNELS)
+    for label, sl in (("P1", slice(0, n_front)), ("P2", slice(n_front, len(CHANNELS)))):
         common = comparable[:, sl]
         error = distance_nm[:, sl][common]
         mismatch = np.sum(traced[:, sl] & (visible[:, sl] != model_clear[:, sl]))
         print(f"{label} shared visible spots {error.size}, sensor 2D RMS {np.sqrt(np.mean(error**2)):.6g} nm,"
               f" max {error.max():.6g} nm, aperture disagreements {mismatch}.", flush=True)
     rank, _, _, gaze_rms, _, shift_rms = local_precision(
-        j.reshape(len(poses), 16, 4), visible, poses[:, 1], noise_nm
+        j.reshape(len(poses), 2 * len(CHANNELS), 4), visible, poses[:, 1], noise_nm
     )
     args = [(i, cornea, pose, obs, mask, noise_nm, trials, backend)
             for i, (pose, obs, mask) in enumerate(zip(poses, xy, visible), 1)]
@@ -226,7 +235,7 @@ def score(fixture, output_dir, noise_nm, trials, workers, *, cornea=None, backen
             ok = [row for row in results[1:] if row[1] == "ok"]
             ae = np.array([r[6] for r in ok])
             te = np.array([r[7] for r in ok])
-            ps.writerow((i + 1, groups[i], *poses[i], visible[i, :4].sum(), visible[i, 4:].sum(),
+            ps.writerow((i + 1, groups[i], *poses[i], visible[i, :n_front].sum(), visible[i, n_front:].sum(),
                          rank[i], noise_nm, gaze_rms[i], shift_rms[i], results[0][1], *results[0][6:8],
                          trials, len(ok), np.sqrt(np.mean(ae**2)) if len(ok) else np.nan,
                          np.sqrt(np.mean(te**2)) if len(ok) else np.nan, np.sum(ae < 1)))
