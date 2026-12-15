@@ -128,9 +128,13 @@ template<class T> bool hit(const V<T>& o, const V<T>& d, double zv, double radiu
                            V<T>& p, V<T>& normal) {
     const double k = 1. + conic, x = value(o.x), y = value(o.y), z = value(o.z) - zv;
     const double dx = value(d.x), dy = value(d.y), dz = value(d.z);
+    const double dd = dx * dx + dy * dy + dz * dz;
+    if (!(dd > 0.)) return false;
+    const double t0 = -(x * dx + y * dy + (z - radius) * dz) / dd;
+    const double ox = x + t0 * dx, oy = y + t0 * dy, oz = z + t0 * dz;
     const double a = dx * dx + dy * dy + k * dz * dz;
-    const double b = x * dx + y * dy + (k * z - radius) * dz;
-    const double cc = x * x + y * y + z * (k * z - 2. * radius);
+    const double b = ox * dx + oy * dy + (k * oz - radius) * dz;
+    const double cc = ox * ox + oy * oy + oz * (k * oz - 2. * radius);
     const double disc = b * b - a * cc;
     if (!(disc > 0.)) return false;
     const double q = -b - std::copysign(std::sqrt(disc), b);
@@ -138,8 +142,8 @@ template<class T> bool hit(const V<T>& o, const V<T>& d, double zv, double radiu
     auto consider = [&](double candidate) {
         if (candidate > 1e-9 && candidate < t && radius - k * (z + candidate * dz) > 0.) t = candidate;
     };
-    if (std::abs(a) > 1e-15) consider(q / a);
-    if (q != 0.) consider(cc / q);
+    if (std::abs(a) > 1e-15) consider(t0 + q / a);
+    if (q != 0.) consider(t0 + cc / q);
     if (!std::isfinite(t)) return false;
     V<T> h = o + d * T(t);
     const double nx = value(h.x), ny = value(h.y), nz = k * (value(h.z) - zv) - radius;
@@ -293,6 +297,8 @@ bool mirror_seed(const PosedChannel<double>& ch, const p2f_cornea& c, bool back,
         const V<double> d1 = pt - ch.stop, d2 = pt - ch.source;
         return std::sqrt(dot(d1, d1)) + std::sqrt(dot(d2, d2));
     };
+    V<double> last_p{};
+    double last_gmax = std::numeric_limits<double>::infinity();
     for (int i = 0; i < 60; ++i) {
         const double rr = x * x + y * y, disc = radius * radius - k * rr;
         if (!(disc > 0.)) return false;
@@ -312,7 +318,10 @@ bool mirror_seed(const PosedChannel<double>& ch, const p2f_cornea& c, bool back,
             yy += (1. + zy * zy - uy * uy) * inv;
             xy += (zx * zy - ux * uy) * inv;
         }
-        if (std::max(std::abs(gx), std::abs(gy)) < 1e-13) {
+        const double gmax = std::max(std::abs(gx), std::abs(gy));
+        last_p = p;
+        last_gmax = gmax;
+        if (gmax < 1e-13) {
             const auto ray = p - ch.stop;
             const double zcam = dot(ray, ch.cam_z);
             if (!(zcam > 0.)) return false;
@@ -335,15 +344,34 @@ bool mirror_seed(const PosedChannel<double>& ch, const p2f_cornea& c, bool back,
         const double step = std::max(1., std::hypot(dx, dy) / (0.3 * radius));
         dx /= step; dy /= step;
         bool accepted = false;
+        const double len_tol = 1e-13 * (1. + cur_len);
         for (int bt = 0; bt < 30; ++bt) {
-            if (path_len(x - dx, y - dy) <= cur_len + 1e-14) {
+            if (path_len(x - dx, y - dy) <= cur_len + len_tol) {
                 x -= dx; y -= dy;
                 accepted = true;
                 break;
             }
             dx *= 0.5; dy *= 0.5;
         }
-        if (!accepted) return false;
+        if (!accepted) {
+            if (gmax < 1e-7) {
+                const auto ray = p - ch.stop;
+                const double zcam = dot(ray, ch.cam_z);
+                if (!(zcam > 0.)) return false;
+                sx = dot(ray, ch.cam_x) / zcam;
+                sy = dot(ray, ch.cam_y) / zcam;
+                return true;
+            }
+            return false;
+        }
+    }
+    if (last_gmax < 1e-7) {
+        const auto ray = last_p - ch.stop;
+        const double zcam = dot(ray, ch.cam_z);
+        if (!(zcam > 0.)) return false;
+        sx = dot(ray, ch.cam_x) / zcam;
+        sy = dot(ray, ch.cam_y) / zcam;
+        return true;
     }
     return false;
 }
@@ -358,6 +386,10 @@ bool shoot(const PosedChannel<double>& ch, const Eye& c, bool back,
         if (!solve2(u.d[0], u.d[1], v.d[0], v.d[1], u.v, v.v, dx, dy)) return false;
         const double scale = std::max(1., std::max(std::abs(dx), std::abs(dy)) / .15);
         sx -= dx / scale; sy -= dy / scale;
+        if (scale == 1. && std::max(std::abs(dx), std::abs(dy)) < 1e-14 &&
+            std::max(std::abs(u.v), std::abs(v.v)) < 1e-9) {
+            return true;
+        }
     }
     return false;
 }

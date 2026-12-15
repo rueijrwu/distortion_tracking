@@ -1,4 +1,5 @@
 #include "p2_finite.h"
+#include "p2_finite.hpp"
 
 #include <array>
 #include <cmath>
@@ -169,6 +170,41 @@ bool custom_four_spot_rig(const p2f_cornea &cornea) {
            near(result.pose.xde_mm, truth.xde_mm, 1e-6) &&
            near(result.pose.yde_mm, truth.yde_mm, 1e-6);
 }
+bool configured_single_source_camera_macro_rig() {
+    // Configure PMMA 2-spot macro rig via explicit source position/angle and camera position/angle.
+    const p2f_biconic_cornea pmma{7.82, 7.82, 0.0, 0.0, 4.14, 4.14, 0.0, 0.0,
+                                  0.55, 1.484978, 14.58, 14.58, 4.10};
+    const p2f_source src = p2finite::make_source_polar_xz(14.97, -21.24, -21.24);
+    const p2f_camera cam = p2finite::make_camera_polar_xz(185.74, 31.46, 30.08, -154.35);
+    p2finite::Tracker tracker(pmma, src, cam);
+    if (tracker.spot_count() != 2u) return false;
+
+    const p2f_pose truth{0.0, 10.0, 0.0, 0.0};
+    std::vector<double> xy, jac, hi, lo;
+    uint32_t mask = 0, hi_mask = 0, lo_mask = 0;
+    if (tracker.linearize(truth, xy, mask, jac) != P2F_OK || mask != 0x03u ||
+        xy.size() != 4u || jac.size() != 16u) {
+        return false;
+    }
+    // Check central-difference BDE Jacobian against analytic dual derivative.
+    auto plus = truth, minus = truth;
+    plus.bde_deg += .001 / 60.;
+    minus.bde_deg -= .001 / 60.;
+    if (tracker.predict(plus, hi, hi_mask) != P2F_OK ||
+        tracker.predict(minus, lo, lo_mask) != P2F_OK) {
+        return false;
+    }
+    for (std::size_t j = 0; j < xy.size(); ++j) {
+        if (!near(jac[4 * j + 1], (hi[j] - lo[j]) * 1000. / .002, 1e-4)) return false;
+    }
+    p2f_result result{};
+    return tracker.estimate(xy.data(), mask, result, 75.0) == P2F_OK &&
+           result.rank == 4u && near(result.residual_rms_um, 0.0, 1e-5) &&
+           near(result.pose.ade_deg, truth.ade_deg, 1e-5) &&
+           near(result.pose.bde_deg, truth.bde_deg, 1e-5) &&
+           near(result.pose.xde_mm, truth.xde_mm, 1e-6) &&
+           near(result.pose.yde_mm, truth.yde_mm, 1e-6);
+}
 }  // namespace
 
 int main() {
@@ -178,6 +214,7 @@ int main() {
         !matches_codev_default_eight_zoom(nominal) ||
         !independent_meridians_configured_rig() ||
         !custom_four_spot_rig(nominal) ||
+        !configured_single_source_camera_macro_rig() ||
         !exercise(nominal, {0.0, 0.0, 0.0, 0.0}) ||
         !exercise(changed, {7.2, -8.4, 0.24, -0.38})) {
         std::cerr << "Finite-eye prediction or pose-estimation contract failed.\n";

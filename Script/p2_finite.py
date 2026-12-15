@@ -34,12 +34,14 @@ def lens_hash():
     return hashlib.sha256(LENS.read_bytes()).hexdigest()
 
 
-def save_model(path, cornea, source):
+def save_model(path, cornea, source, *, rig=None):
     """Persist all physical parameters and identify the calibrated instrument."""
     path = Path(path)
-    rig = default_rig_config()
-    payload = {"version": 1, "lens_sha256": lens_hash(), "spots": SPOT_NAMES,
-               "rig": rig_to_dict(rig), "cornea": asdict(cornea), "calibration_source": source}
+    active_rig = default_rig_config() if rig is None else rig
+    payload = {"version": 2 if isinstance(cornea, BiconicCornea) else 1,
+               "lens_sha256": lens_hash() if rig is None else "configured_rig",
+               "spots": list(active_rig.spot_names),
+               "rig": rig_to_dict(active_rig), "cornea": asdict(cornea), "calibration_source": source}
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as directory:
         staged = Path(directory) / path.name
@@ -47,20 +49,27 @@ def save_model(path, cornea, source):
         staged.replace(path)
 
 
+def load_model_and_rig(path):
+    params, rig = read_calibration(path, expected_lens_sha256=None, allow_biconic=True, return_rig=True)
+    model = BiconicCornea(**params) if "ade_depth_mm" in params else Cornea(**params)
+    return model, rig
+
+
 def load_model(path):
-    params = read_calibration(path, expected_lens_sha256=lens_hash(), allow_biconic=True)
-    return BiconicCornea(**params) if "ade_depth_mm" in params else Cornea(**params)
+    model, _ = load_model_and_rig(path)
+    return model
 
 
-def load_measurements(path, *, calibration=False):
+def load_measurements(path, *, calibration=False, spot_names=None):
     """Read labeled raw spots, with optional detection masks and known calibration gazes."""
+    expected_spots = SPOT_NAMES if spot_names is None else tuple(spot_names)
     with np.load(path, allow_pickle=False) as data:
         xy = np.asarray(data["xy_mm"], dtype=float)
-        n_spots = len(SPOT_NAMES)
+        n_spots = len(expected_spots)
         if xy.ndim != 3 or xy.shape[1:] != (n_spots, 2) or len(xy) == 0:
             raise ValueError(f"xy_mm must contain at least one frame with {n_spots} X/Y pairs.")
-        if "channels" in data and data["channels"].tolist() != list(SPOT_NAMES):
-            raise ValueError(f"Expected spot order {', '.join(SPOT_NAMES)}.")
+        if "channels" in data and data["channels"].tolist() != list(expected_spots):
+            raise ValueError(f"Expected spot order {', '.join(expected_spots)}.")
         valid = np.all(np.isfinite(xy), axis=-1)
         if "visible" in data:
             visible = data["visible"]
@@ -93,12 +102,13 @@ def validation_file():
     return generated if generated.is_file() else FIXTURE
 
 
-def track(model, frames, destination, noise_nm, backend="auto", use_previous=False):
+def track(model, frames, destination, noise_nm, backend="auto", use_previous=False, *, rig=None):
     if not np.isfinite(noise_nm) or noise_nm < 0:
         raise ValueError("Centroid noise must be a finite nonnegative SD in nm.")
-    xy, _ = load_measurements(frames)
+    spot_names = rig.spot_names if rig is not None else SPOT_NAMES
+    xy, _ = load_measurements(frames, spot_names=spot_names)
     backend = select_backend(backend)
-    estimator = make_tracker(model, backend)
+    estimator = make_tracker(model, backend, rig=rig)
     previous = None
     count = 0
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -166,18 +176,21 @@ def main():
         print(json.dumps(asdict(model), indent=2))
         print(model_file)
     elif args.action == "predict":
-        model = load_model(args.model)
+        model, rig = load_model_and_rig(args.model)
         if model_backend(model, args.backend) == "native":
-            with NativeTracker(model) as tracker:
+            with NativeTracker(model, rig=rig) as tracker:
                 xy, visible = tracker.predict(args.pose)
+            spot_names = rig.spot_names
         else:
             xy, visible = native_spots(np.array(args.pose), model)
+            spot_names = SPOT_NAMES
         print("spot,x_mm,y_mm,visible")
-        for name, (x, y), clear in zip(SPOT_NAMES, xy, visible):
+        for name, (x, y), clear in zip(spot_names, xy, visible):
             print(f"{name},{x:.12g},{y:.12g},{int(clear)}")
     elif args.action == "track":
-        track(load_model(args.model), args.measurements, OUTPUT / "poses.csv", args.noise_nm,
-              backend=args.backend, use_previous=args.use_previous)
+        model, rig = load_model_and_rig(args.model)
+        track(model, args.measurements, OUTPUT / "poses.csv", args.noise_nm,
+              backend=args.backend, use_previous=args.use_previous, rig=rig)
     elif args.action == "validate":
         from p1_p2_finite_offgrid_check import score
         model, source = (load_model(args.model), str(args.model)) if args.model else calibrate()

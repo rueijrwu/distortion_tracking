@@ -6,7 +6,7 @@ import math
 import os
 import sys
 import weakref
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -41,6 +41,28 @@ class SourceConfig:
     bde_deg: float = 0.0
     cde_deg: float = 0.0
 
+    @classmethod
+    def from_polar_xz(
+        cls,
+        r_mm: float,
+        phi_deg: float,
+        *,
+        bde_deg: float | None = None,
+        ade_deg: float = 0.0,
+        cde_deg: float = 0.0,
+        y_mm: float = 0.0,
+    ) -> "SourceConfig":
+        """Build a source from horizontal polar (r_mm, phi_deg) and explicit angles."""
+        phi = math.radians(float(phi_deg))
+        r = float(r_mm)
+        angle_b = float(phi_deg) if bde_deg is None else float(bde_deg)
+        return cls(
+            xyz_mm=(r * math.sin(phi), float(y_mm), -r * math.cos(phi)),
+            ade_deg=float(ade_deg),
+            bde_deg=angle_b,
+            cde_deg=float(cde_deg),
+        )
+
 
 @dataclass(frozen=True)
 class CameraConfig:
@@ -50,6 +72,32 @@ class CameraConfig:
     bde_deg: float = 0.0
     cde_deg: float = 0.0
     sensor_scale_mm: float = -5.70370497261885 - 5.83 + 3.2
+
+    @classmethod
+    def from_polar_xz(
+        cls,
+        r_mm: float,
+        phi_deg: float,
+        *,
+        bde_deg: float | None = None,
+        ade_deg: float = 0.0,
+        cde_deg: float = 0.0,
+        y_mm: float = 0.0,
+        sensor_scale_mm: float | None = None,
+        macro_mag: float = 1.0,
+    ) -> "CameraConfig":
+        """Build a camera from horizontal polar (r_mm, phi_deg), explicit angles, and scale."""
+        phi = math.radians(float(phi_deg))
+        r = float(r_mm)
+        angle_b = float(phi_deg) if bde_deg is None else float(bde_deg)
+        scale = -float(macro_mag) * r if sensor_scale_mm is None else float(sensor_scale_mm)
+        return cls(
+            stop_xyz_mm=(r * math.sin(phi), float(y_mm), -r * math.cos(phi)),
+            ade_deg=float(ade_deg),
+            bde_deg=angle_b,
+            cde_deg=float(cde_deg),
+            sensor_scale_mm=scale,
+        )
 
 
 @dataclass(frozen=True)
@@ -69,6 +117,21 @@ class RigConfig:
     @property
     def spot_names(self) -> tuple[str, ...]:
         return tuple(ch.name for ch in self.channels)
+
+
+def single_pair_rig(
+    source: SourceConfig,
+    camera: CameraConfig,
+    *,
+    spot_names: tuple[str, str] = ("p1", "p2"),
+) -> RigConfig:
+    """Build a 2-spot [P1, P2] rig from one configured source and camera."""
+    if len(spot_names) != 2:
+        raise ValueError("spot_names must provide exactly two labels: (p1_name, p2_name).")
+    return RigConfig((
+        ChannelConfig(str(spot_names[0]), source, camera, False),
+        ChannelConfig(str(spot_names[1]), source, camera, True),
+    ))
 
 
 def default_rig_config() -> RigConfig:
@@ -168,6 +231,19 @@ def rig_from_dict(entries) -> RigConfig:
     return RigConfig(tuple(channels))
 
 
+@dataclass(frozen=True)
+class Cornea:
+    """Rotationally symmetric corneal prescription in the neutral eye frame."""
+    front_radius_mm: float
+    front_conic: float
+    thickness_mm: float
+    back_radius_mm: float
+    back_conic: float
+    index: float
+    pivot_depth_mm: float
+    clear_radius_mm: float = 7.0
+
+
 class _Cornea(ct.Structure):
     _fields_ = [(key, ct.c_double) for key in (
         "front_radius_mm", "front_conic", "thickness_mm", "back_radius_mm",
@@ -259,6 +335,39 @@ def read_calibration(path, *, expected_lens_sha256=CALIBRATED_RIG_SHA256,
     if any(type(value) not in (int, float) or not np.isfinite(value) for value in params.values()):
         raise ValueError("The saved corneal parameters must be finite numbers.")
     return (params, rig) if return_rig else params
+
+
+def save_calibration(
+    path,
+    cornea,
+    rig: RigConfig,
+    *,
+    calibration_source: str = "configured",
+    lens_sha256: str = "configured_rig",
+    metadata: dict | None = None,
+) -> Path:
+    """Write a NativeTracker.from_file()-compatible JSON with cornea and rig config."""
+    out_path = Path(path)
+    if isinstance(cornea, BiconicCornea):
+        version = 2
+        cornea_dict = {k: float(v) for k, v in asdict(cornea).items()}
+    else:
+        version = 1
+        fields = [name for name, _ in _Cornea._fields_]
+        cornea_dict = {k: float(getattr(cornea, k)) for k in fields}
+    payload = {
+        "version": version,
+        "lens_sha256": str(lens_sha256),
+        "spots": list(rig.spot_names),
+        "rig": rig_to_dict(rig),
+        "cornea": cornea_dict,
+        "calibration_source": str(calibration_source),
+    }
+    if metadata is not None:
+        payload["metadata"] = metadata
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    return out_path
 
 
 class _Pose(ct.Structure):
