@@ -93,14 +93,14 @@ class CanonModel:
 
     def aim(self, angle_deg, x_mm, stop_xy_mm, allow_unvalidated=False):
         """Launch tangents (n, 2) through points of the stop S16, and the source solid angle per stop area."""
-        pose, xy = self._ready([angle_deg, x_mm], allow_unvalidated), _pairs(stop_xy_mm)
+        pose, xy = self._ready([float(angle_deg), float(x_mm)], allow_unvalidated), _pairs(stop_xy_mm)
         t, w = np.empty(xy.shape), np.empty(len(xy))
         self._check(self._dll.p2f_canon_aim(self.lens, _pointer(pose), len(xy), _pointer(xy), _pointer(t), _pointer(w)))
         return t, w
 
     def trace(self, angle_deg, x_mm, launch, allow_unvalidated=False):
         """States (n, 17, 6) at SURFACES and the class of each ray."""
-        pose, t = self._ready([angle_deg, x_mm], allow_unvalidated), _pairs(launch)
+        pose, t = self._ready([float(angle_deg), float(x_mm)], allow_unvalidated), _pairs(launch)
         state, kind = np.empty((len(t), 17, 6)), np.empty(len(t), np.int32)
         self._check(self._dll.p2f_canon_trace(self.lens, _pointer(pose), len(t), _pointer(t), _pointer(state),
                                               _pointer(kind, ct.c_int32)))

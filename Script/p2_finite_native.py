@@ -420,7 +420,11 @@ def library_path(explicit=None):
 
 @lru_cache(maxsize=None)
 def _dll(path):
-    dll = ct.CDLL(str(path))
+    try:
+        dll = ct.CDLL(str(path))
+    except OSError as error:
+        raise NativeLibraryNotFound(f"{path} does not load ({error}). Build it from source and set "
+                                    "P2_FINITE_LIBRARY, or use --backend python.") from error
     dll.p2f_abi_version.argtypes = []
     dll.p2f_abi_version.restype = ct.c_uint32
     if dll.p2f_abi_version() != 2:

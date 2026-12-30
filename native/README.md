@@ -66,6 +66,10 @@ python3 native/tests/check_canon.py --library runs/p2_finite/native_build/libp2_
 
 On Windows, use the build commands above and the file `Release/p2_finite.dll`. Do not use `-ffast-math`.
 
+If the file in `native/bin` does not load, also set `P2_FINITE_LIBRARY` to the file that you built. Python and the tracker take `native/bin` first.
+
+On Windows, close all programs that use the library before `git pull`. Windows does not replace a DLL that is in use.
+
 **After a source change,** make both libraries again in the same commit: build, test with `--library`, copy the file to `native/bin/<platform>/`, and test again without `--library`. `check_canon.py --write-lens` writes `src/canon_lens.inc` from the CODE V model file.
 
 ## Rig-independent source and camera configuration

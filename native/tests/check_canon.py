@@ -267,6 +267,7 @@ def check_interface(model, changed, ratio):
     columns = np.asfortranarray(t)                          # the same pairs in the other memory order
     check("7 pairs in column order give the same rays", np.array_equal(model.trace(5, 0.3, columns)[0], state)
           and np.array_equal(model.aim(5, 0.3, np.asfortranarray(xy))[0], t))
+    check("7 aim and trace refuse more than one pose", all(raises(TypeError, lambda: f([0.5, 0.5], [0.3, 0.3], v)) for f, v in ((model.aim, xy), (model.trace, t))))
     check("7 aimed rays cross the stop at the given points", np.abs(state[:, 10, :2] - xy).max() < 1e-10 and not k.any() and (weight > 0).all())
     print(f"  Time per pose: {ratio}C++ {seconds / 2000 * 1e3:.2f} ms")
 

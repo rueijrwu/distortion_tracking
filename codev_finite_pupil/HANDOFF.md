@@ -9,7 +9,7 @@
 | Part | Status, 2026-12-30 |
 |---|---|
 | P2 with the full Canon lens, Python trace against CODE V | Validated at 19 poses, 64,882 rays |
-| P2 in C++ | All gates passed on the Windows PC. An independent code review was still open at this commit |
+| P2 in C++ | All gates passed on the Windows PC. The independent Opus code review accepted it. Its corrections to the Python binding are in |
 | P1 with the full Canon lens | **Not validated and not in the library yet.** The CODE V run is planned on the Windows PC. A second push will add it |
 | X-leakage test with P1 and P2 | Open. It will run on the other rig, after P1 is in the library |
 
@@ -20,15 +20,17 @@ Results: [Record.md](../Record.md), entry 2026-12-30. Plan and definitions: [CUR
 The other rig uses the C++ library only. It needs Python 3.10 or later and NumPy 1.23 or later. It does not need CODE V, a compiler or the `runs` folder. From the project root:
 
 ```text
+git fetch
+git switch codev-finite-pupil
 git pull
 python3 native/tests/check_canon.py
 ```
 
 1. The first lines show the path of the library. It must be in `native/bin`.
 2. The last line must be `PASS`. If it is not `PASS`, do not use the library on that PC.
-3. If the library does not load, build it from the source ([native/README.md](../native/README.md)). The Linux file needs glibc 2.35 or later (`ldd --version`).
+3. If the library does not load, build it from the source ([native/README.md](../native/README.md)). The Linux file needs glibc 2.35 or later (`ldd --version`). Then also set `P2_FINITE_LIBRARY` to the file that you built.
 
-**The tracker also uses this library after the pull,** and not an older build in `runs`. The tracker code did not change. Its results were bit-identical at 1,000 poses on Windows. To keep another library, set `P2_FINITE_LIBRARY` to its path.
+**The tracker also uses this library after the pull,** and not an older build in `runs`. The tracker code did not change. Its results were bit-identical at 1,000 poses on Windows. This comparison did not run on Linux. To keep another library, set `P2_FINITE_LIBRARY` to its path.
 
 ```python
 import sys
