@@ -187,8 +187,8 @@ native/bin/** binary
 | Files | Reason |
 |---|---|
 | `Lens\p2_finite.1.seq` to `.5.seq`, `Lens\p2_finite_torsion.1.seq`, `codev_finite_pupil\p2_canon.1.seq` to `.4.seq`, `codev_finite_pupil\p2_canon_model.1.seq` and `.2.seq` | numbered backups that CODE V made |
-| `codev_finite_pupil\fp_staging\` | Its data files have the same bytes as in the tracked `fp_package_v1.zip`. Its macros have paths of this PC. To run the self-test of `canon_p2.py` on another PC, unpack the zip into this folder |
-| `codev_finite_pupil\p2_canon.seq`, `Lens\p2_canon.seq`, `codev_finite_pupil\canon_50.seq`, `Lens\canon_50_Mp82.env` and `.len` | No code uses them. They exist only on this PC. The user decides if they go into a later commit |
+| `codev_finite_pupil\fp_staging\` | Added in a later commit, 2026-12-30, on request of the user. It replaces `fp_package_v1.zip`, which stays in the Git history |
+| `codev_finite_pupil\p2_canon.seq`, `Lens\p2_canon.seq`, `codev_finite_pupil\canon_50.seq`, `Lens\canon_50_Mp82.env` and `.len` | Added in a later commit, 2026-12-30, on request of the user. No code uses them. Both `p2_canon.seq` files are older designs with a 7.77 mm cornea, not the validated model |
 
 **For each commit:** do not use `git add -A`. Add `.gitattributes` and `.gitignore` first, then the listed files by name. Then `git ls-files --eol` must show `attr/-text` for the model, the reference, `canon_p2.py` and the two libraries.
 

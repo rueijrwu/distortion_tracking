@@ -1,0 +1,38 @@
+RDM;LEN
+TITLE 'TOY PUPIL TEST'
+NA    0.02
+DIM   M
+WL    850.0
+REF   1
+WTW   1
+XOB   0.0
+YOB   5.0
+WTF   1.0
+SO    0.0 112.5
+S     0.0 0.0
+  SLB "CDEC"
+  XDE 0.0; YDE 0.0; ZDE 0.0
+  ADE 0.0; BDE 0.0; CDE 0.0
+S     0.0 0.0
+  SLB "CAM"
+S     0.0 0.0
+  STO
+  SLB "PUP"
+  XDE 0.0; YDE 0.0; ZDE 0.0
+  ADE 0.0; BDE 0.0; CDE 0.0
+S     0.0 -112.5
+  SLB "CAM2"
+  RET S2
+S     0.0 112.5
+  SLB "FOC"
+S     0.0 0.0
+  SLB "LENS"
+  MOD
+  MFL 50.0
+  MBF 50.0
+  MED 10.0
+  MFD 45.0
+S     0.0 90.0
+  SLB "LENSR"
+SI    0.0 0.0
+GO

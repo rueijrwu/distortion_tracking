@@ -1,0 +1,21 @@
+LCL NUM ^i ^a ^r ^x ^y ^z
+OUT N
+ADE S"RC" 0
+BDE S"RC" 0
+FOR ^i 1 2000 1
+  ^a == 0.0005*^i
+  XDE S"RC" ^a
+  RSI R1 F1 Z5
+END FOR
+XDE S"RC" 0
+RSI R1 F1 Z5
+^r == (RER)
+^x == (x r1 f1 z5 s4)
+^y == (y r1 f1 z5 s4)
+^z == (z r1 f1 z5 s4)
+OPE NEW U^1 "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\out\A3_speed.txt"
+WRI U^1 Q"'3e.22e' '3e.22e' '3e.22e' '3e.22e'" ^r ^x ^y ^z
+CLO U^1
+OUT Y
+WRI "A3 DONE"
+RTN

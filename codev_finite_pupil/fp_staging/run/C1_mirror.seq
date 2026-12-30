@@ -1,0 +1,322 @@
+LCL NUM ^i ^j ^k ^m ^g ^go ^mode ^chk ^rr ^an ^a ^b ^r ^h ^cx ^cy ^tx ^ty ^pose ^df ^dm ^dx ^dy ^q ^big ^n ^bad ^far ^nfar ^nbad ^sx ^sy
+LCL NUM ^v1 ^v2 ^v3 ^v4 ^v5 ^v6 ^v7 ^v8 ^v9 ^v10 ^v11 ^v12 ^v13 ^v14 ^v15 ^v16 ^v17
+OPE NEW U^1 "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\out\C1_mirror.txt"
+OUT N
+^big == 0
+^n == 0
+^bad == 0
+^nfar == 0
+^nbad == 0
+^h == 0
+^cx == 0
+^cy == 0
+^far == 0
+^mode == 0
+^pose == 0
+^df == 109.41887212250494
+^chk == 0
+FOR ^k 1 9 1
+IF ^k = 1
+^pose == 1
+THI S0 10.0
+XDE S"BDEC" -0.0
+YDE S"BDEC" -0.0
+END IF
+IF ^k = 2
+^pose == 2
+THI S0 10.0
+XDE S"BDEC" -3.0
+YDE S"BDEC" -0.0
+END IF
+IF ^k = 3
+^pose == 3
+THI S0 10.0
+XDE S"BDEC" -0.0
+YDE S"BDEC" -3.0
+END IF
+IF ^k = 4
+^pose == 4
+THI S0 14.0
+XDE S"BDEC" -0.0
+YDE S"BDEC" -0.0
+END IF
+IF ^k = 5
+^pose == 5
+THI S0 11.479127550360893
+XDE S"BDEC" 1.071518086260383
+YDE S"BDEC" 0.09204102675863744
+END IF
+IF ^k = 6
+^pose == 6
+THI S0 9.064457635800089
+XDE S"BDEC" -0.7084946100303
+YDE S"BDEC" 0.0616435801735727
+END IF
+IF ^k = 7
+^pose == 7
+THI S0 13.893797464921683
+XDE S"BDEC" 2.8515307825510803
+YDE S"BDEC" 0.12243847334370218
+END IF
+IF ^k = 8
+^pose == 8
+THI S0 11.506360160390408
+XDE S"BDEC" 1.085804380025479
+YDE S"BDEC" -2.9078013502274334
+END IF
+IF ^k = 9
+^pose == 9
+THI S0 11.451894940331364
+XDE S"BDEC" 1.0572317924953012
+YDE S"BDEC" 3.0918834037447076
+END IF
+XDE S"PUP" 0.0
+YDE S"PUP" 0.0
+^r == -1
+IF ^h = 1
+CRA W1 Z1 F1 0 0 ^cx ^cy
+RSI R1 F1 Z1
+^r == (RER)
+IF ^r = 0
+^tx == (x r1 f1 z1 s1)
+^ty == (y r1 f1 z1 s1)
+^dx == (x r1 f1 z1 s12)
+^dy == (y r1 f1 z1 s12)
+^q == ^dx*^dx+^dy*^dy
+IF ^q > 1e-12
+^r == -1
+END IF
+END IF
+DEL CRA W1 Z1 F1
+END IF
+IF ^r <> 0
+^h == 0
+RSI R1 F1 Z1
+^r == (RER)
+IF ^r = 0
+^tx == (x r1 f1 z1 s1)
+^ty == (y r1 f1 z1 s1)
+^dx == (x r1 f1 z1 s12)
+^dy == (y r1 f1 z1 s12)
+^q == ^dx*^dx+^dy*^dy
+IF ^q > 1e-12
+^r == -1
+END IF
+END IF
+END IF
+IF ^r <> 0
+FOR ^i -4 4 1
+FOR ^j -4 4 1
+IF ^r <> 0
+^sx == ^i
+^sy == ^j
+CRA W1 Z1 F1 0 0 ^sx ^sy
+RSI R1 F1 Z1
+^r == (RER)
+IF ^r = 0
+^tx == (x r1 f1 z1 s1)
+^ty == (y r1 f1 z1 s1)
+^dx == (x r1 f1 z1 s12)
+^dy == (y r1 f1 z1 s12)
+^q == ^dx*^dx+^dy*^dy
+IF ^q > 1e-12
+^r == -1
+END IF
+END IF
+DEL CRA W1 Z1 F1
+END IF
+END FOR
+END FOR
+END IF
+IF ^r = 0
+^cx == ^tx
+^cy == ^ty
+^h == 1
+END IF
+IF ^k < 5
+FOR ^m 0 4 1
+^a == 0.0
+^b == 0.0
+IF ^m = 1
+^a == 1.0
+END IF
+IF ^m = 2
+^a == -1.0
+END IF
+IF ^m = 3
+^b == 1.0
+END IF
+IF ^m = 4
+^b == -1.0
+END IF
+XDE S"PUP" ^a
+YDE S"PUP" ^b
+^v1 == 999
+^v2 == 999
+^v3 == 999
+^v4 == 999
+^v5 == 999
+^v6 == 999
+^v7 == 999
+^v8 == 999
+^v9 == 999
+^v10 == 999
+^v11 == 999
+^v12 == 999
+^v13 == 999
+^v14 == 999
+^v15 == 999
+^v16 == 999
+^v17 == 999
+IF ^h = 1
+CRA W1 Z1 F1 0 0 ^cx ^cy
+END IF
+RSI R1 F1 Z1
+^r == (RER)
+IF ^r = 0
+^v1 == (x r1 f1 z1 s2)
+^v2 == (y r1 f1 z1 s2)
+^v3 == (x r1 f1 z1 s5)
+^v4 == (y r1 f1 z1 s5)
+^v5 == (z r1 f1 z1 s5)
+^v6 == (x r1 f1 z1 s6)
+^v7 == (y r1 f1 z1 s6)
+^v8 == (z r1 f1 z1 s6)
+^v9 == (x r1 f1 z1 s7)
+^v10 == (y r1 f1 z1 s7)
+^v11 == (z r1 f1 z1 s7)
+^v12 == (x r1 f1 z1 s12)
+^v13 == (y r1 f1 z1 s12)
+^v14 == (x r1 f1 z1 s13)
+^v15 == (y r1 f1 z1 s13)
+^v16 == (x r1 f1 z1 si)
+^v17 == (y r1 f1 z1 si)
+^dx == ^v12-^a
+^dy == ^v13-^b
+^q == SQRTF(^dx*^dx+^dy*^dy)
+IF ^q > ^big
+^big == ^q
+END IF
+END IF
+IF ^h = 1
+DEL CRA W1 Z1 F1
+END IF
+IF ^far = 1
+^nfar == ^nfar+1
+IF ^r <> 0
+^nbad == ^nbad+1
+END IF
+ELSE
+^n == ^n+1
+IF ^r <> 0
+^bad == ^bad+1
+END IF
+END IF
+WRI U^1 Q"'3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e'" ^pose ^df ^r ^a ^b ^v1 ^v2 ^v3 ^v4 ^v5 ^v6 ^v7 ^v8 ^v9 ^v10 ^v11 ^v12 ^v13 ^v14 ^v15 ^v16 ^v17
+END FOR
+ELSE
+FOR ^i 0 5 1
+FOR ^j 0 11 1
+^g == 1
+^rr == 0.0
+IF ^i = 1
+^rr == 0.3867631120171379
+END IF
+IF ^i = 2
+^rr == 0.8578221730471276
+END IF
+IF ^i = 3
+^rr == 1.2626906806902636
+END IF
+IF ^i = 4
+^rr == 1.566178990292229
+END IF
+IF ^i = 5
+^rr == 1.7433272226942653
+END IF
+IF ^i = 0
+IF ^j > 0
+^g == 0
+END IF
+END IF
+IF ^g = 1
+^an == ^j*0.5235987755982988
+^a == ^rr*COSF(^an)
+^b == ^rr*SINF(^an)
+XDE S"PUP" ^a
+YDE S"PUP" ^b
+^v1 == 999
+^v2 == 999
+^v3 == 999
+^v4 == 999
+^v5 == 999
+^v6 == 999
+^v7 == 999
+^v8 == 999
+^v9 == 999
+^v10 == 999
+^v11 == 999
+^v12 == 999
+^v13 == 999
+^v14 == 999
+^v15 == 999
+^v16 == 999
+^v17 == 999
+IF ^h = 1
+CRA W1 Z1 F1 0 0 ^cx ^cy
+END IF
+RSI R1 F1 Z1
+^r == (RER)
+IF ^r = 0
+^v1 == (x r1 f1 z1 s2)
+^v2 == (y r1 f1 z1 s2)
+^v3 == (x r1 f1 z1 s5)
+^v4 == (y r1 f1 z1 s5)
+^v5 == (z r1 f1 z1 s5)
+^v6 == (x r1 f1 z1 s6)
+^v7 == (y r1 f1 z1 s6)
+^v8 == (z r1 f1 z1 s6)
+^v9 == (x r1 f1 z1 s7)
+^v10 == (y r1 f1 z1 s7)
+^v11 == (z r1 f1 z1 s7)
+^v12 == (x r1 f1 z1 s12)
+^v13 == (y r1 f1 z1 s12)
+^v14 == (x r1 f1 z1 s13)
+^v15 == (y r1 f1 z1 s13)
+^v16 == (x r1 f1 z1 si)
+^v17 == (y r1 f1 z1 si)
+^dx == ^v12-^a
+^dy == ^v13-^b
+^q == SQRTF(^dx*^dx+^dy*^dy)
+IF ^q > ^big
+^big == ^q
+END IF
+END IF
+IF ^h = 1
+DEL CRA W1 Z1 F1
+END IF
+IF ^far = 1
+^nfar == ^nfar+1
+IF ^r <> 0
+^nbad == ^nbad+1
+END IF
+ELSE
+^n == ^n+1
+IF ^r <> 0
+^bad == ^bad+1
+END IF
+END IF
+WRI U^1 Q"'3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e'" ^pose ^df ^r ^a ^b ^v1 ^v2 ^v3 ^v4 ^v5 ^v6 ^v7 ^v8 ^v9 ^v10 ^v11 ^v12 ^v13 ^v14 ^v15 ^v16 ^v17
+END IF
+END FOR
+END FOR
+END IF
+END FOR
+CLO U^1
+XDE S"PUP" 0.0
+YDE S"PUP" 0.0
+OUT Y
+WRI "C1 DONE. Rays:" ^n
+WRI "Failed rays (must be 0):" ^bad
+WRI "Largest miss in the pupil, mm:" ^big
+RTN

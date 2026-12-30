@@ -14,3 +14,4 @@ runs/
 
 # The CODE V reference of the native tests is tracked
 !codev_finite_pupil/reference/*.csv
+!codev_finite_pupil/fp_staging/**/*.csv

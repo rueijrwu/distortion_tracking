@@ -59,7 +59,7 @@ px = r["centroid_mm"] / 0.0055 + [936, 416]  # XIMEA pixels
 
 ## 1c. Earlier ideal-lens package
 
-`fp_package_v1.zip` (SHA-256 `aa2d9eb953a0e39c25eb55b11336913473e5a4fab07200464c6b9210a1adeed7`) and [its plan](PLAN_FINITE_PUPIL_CODEV_OPUS.md) use an ideal lens. Its CODE V Parts A and C did not run. The full Canon model replaces them as the next step. The offline smooth-eye result with the ideal lens is a gaze change of at most 0.0045′, against a limit of 0.05′. The cause of the error in the real spots remains open. The unpacked folder `fp_staging` is only on the Windows PC.
+The folder [fp_staging](fp_staging/RUN_LIST.txt) and [its plan](PLAN_FINITE_PUPIL_CODEV_OPUS.md) use an ideal lens. Its CODE V Parts A and C did not run. The full Canon model replaces them as the next step. The offline smooth-eye result with the ideal lens is a gaze change of at most 0.0045′, against a limit of 0.05′. The cause of the error in the real spots remains open. The macros in `fp_staging` have paths of the Windows PC. The original `fp_package_v1.zip` is only in the Git history (commit `6d8950f`).
 
 The recording details and earlier errors are in RECORD, section 0000d, in the Linux workspace. The links in the sections below point to files in that workspace.
 

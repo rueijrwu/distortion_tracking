@@ -1,0 +1,38 @@
+Local run list for fp_staging. Verify MANIFEST.local.sha256 as described in plan section 6.2.
+
+All lines for the CODE V command window. Before a repeat, delete the old file in C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\out. Details: the plan, 1.2, 1.3 and 6.2.
+
+PART A
+VER
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\p2_finite.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\A1_old_lens.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\A3_speed.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\toy_lens.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\A2_toy.seq";GO
+
+Expected: A1 DONE, A3 DONE (write down the seconds), A2 DONE with one number (sensor x).
+Sensor x positive, in PowerShell:  Copy-Item C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\lens_plus C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\lens -Recurse
+Sensor x negative, in PowerShell:  Copy-Item C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\lens_minus C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\lens -Recurse
+
+PART C
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\lens\mirror_x.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\run\C1_mirror.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\lens\x_P1.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\run\C2_rays_P1.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\run\C4_spots_P1.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\lens\x_P2.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\run\C3_rays_P2.seq";GO
+RUN "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\run\C5_spots_P2.seq";GO
+
+Expected on the screen (largest miss 1e-6 mm or less in each):
+C1: 325 rays, 0 failed
+C2 and C3: 3660 rays, 0 failed, and 122 rays at A = -40 and +40 that may fail
+C4 and C5: 7542 rays, 0 failed
+
+TWO CORRECTIONS, only if Part A needs them. PowerShell. Write in A_notes.txt that you used them.
+1. CODE V rejects Z1 in A2_toy.seq (also corrects Part C). Then type the last two lines of Part A again:
+Get-ChildItem C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\A2_toy.seq, C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\run\*.seq | ForEach-Object { $f = $_.FullName ; $t = (Get-Content $f) -replace ' [Zz]1(?= |\)|$)', '' ; Set-Content $f $t -Encoding ascii }
+2. CODE V rejects (z r1 f1 z5 s4) in A3_speed.seq (also corrects Part C). Then type the lines of p2_finite and A3_speed again:
+Get-ChildItem C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\A3_speed.seq, C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\run\*.seq | ForEach-Object { $f = $_.FullName ; $t = (Get-Content $f) -replace '== \(z r1 [^)]*\)', '== 999' ; Set-Content $f $t -Encoding ascii }
+
+If a macro stops with a message: write it down, type OUT Y, and go on as in the plan, 1.2 or 6.2 step 5.

@@ -1,0 +1,31 @@
+LCL NUM ^i ^a ^b ^r ^x ^y
+OPE NEW U^1 "C:\Users\rueijrwu\OneDrive\Project\DistortionTracking\codev_finite_pupil\fp_staging\out\A1_old_lens.txt"
+OUT N
+FOR ^i 0 2 1
+  ^a == 5.0*^i
+  ^b == -2.5*^i
+  ADE S"RC" ^a
+  BDE S"RC" ^b
+  RSI R1 F1 Z1
+  ^r == (RER)
+  ^x == 999
+  ^y == 999
+  IF ^r = 0
+    ^x == (x r1 f1 z1 si)
+    ^y == (y r1 f1 z1 si)
+  END IF
+  WRI U^1 Q"'3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e'" ^a ^b 1 ^r ^x ^y
+  RSI R1 F1 Z5
+  ^r == (RER)
+  ^x == 999
+  ^y == 999
+  IF ^r = 0
+    ^x == (x r1 f1 z5 si)
+    ^y == (y r1 f1 z5 si)
+  END IF
+  WRI U^1 Q"'3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e' '3e.22e'" ^a ^b 5 ^r ^x ^y
+END FOR
+CLO U^1
+OUT Y
+WRI "A1 DONE"
+RTN
