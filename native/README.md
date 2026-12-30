@@ -54,7 +54,7 @@ r = CanonModel(1).spots([-5, 0, 5], 0.0)     # 1 = P1, 2 = P2 (default). A in de
 r["chief_mm"], r["centroid_mm"], r["rms_diameter_mm"]
 ```
 
-**Validity:** P1 and P2, the built-in lens with S9 = 24.21582086309779 mm, 850 nm, A −25 to +25 deg, X −1.5 to +1.0 mm. Outside this case the C functions set `validated = 0`, and Python raises `ValueError` unless `allow_unvalidated=True`. An invalid ray in `trace()` gives NaN: it misses the cornea, is blocked by it, is lost, or goes away from the camera.
+**Range:** there is no angle limit. Only the cornea, the lens and the stop limit the light. A blocked spot gives status 4 and NaN. The comparison with CODE V used P1 and P2, the built-in lens with S9 = 24.21582086309779 mm, 850 nm, A −25 to +25 deg, X −1.5 to +1.0 mm. The field `validated` is 1 there; it is information only. An invalid ray in `trace()` gives NaN: it misses the cornea, is blocked by it, is lost, or goes away from the camera.
 
 **Build from source** if the library does not load, or after a source change. This needs CMake 3.18 or later and a C++17 compiler. On Linux:
 

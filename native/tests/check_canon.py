@@ -9,7 +9,7 @@
 4 Spots     The CODE V pose table: chief ray, centroids and RMS diameter within 1 nm.
 5 Python    Other poses against the Python trace, which finds the chief ray in small steps.
 6 Faults    Four wrong lens numbers must fail check 3.
-7 Interface Range flag, errors, repeatability, threads. Speed is only printed.
+7 Interface Larger angles, errors, repeatability, threads. Speed is only printed.
 
 The default library is the tracked one in native/bin. Use --library to check a new build.
 --codev-only leaves out checks 2 and 5. --write-lens writes native/src/canon_lens.inc from the model file.
@@ -105,7 +105,7 @@ def compare_rays(model, poses, rays, surfaces):
     n = kinds = 0
     worst = 0.0
     for p, (v, names) in rays.items():
-        state, k = model.trace(float(poses[p]["A_deg"]), float(poses[p]["X_mm"]), np.column_stack([v["tx"], v["ty"]]), True)
+        state, k = model.trace(float(poses[p]["A_deg"]), float(poses[p]["X_mm"]), np.column_stack([v["tx"], v["ty"]]))
         n += len(k)
         kinds += int((np.select([k == 0, k == -16], ["PASS", "STOP"], "invalid") != names).sum())
         pairs = [(state[:, surfaces.index(s), i], v[f"{a}{s}"]) for s in (4, 5, 6, 9, 16, 22) for i, a in enumerate("xy")]
@@ -140,7 +140,7 @@ def check_spot(spot, args):
           f"{n} rays, {kinds} class differences, largest {worst:.1e} nm")
 
     pose = np.array([(float(r["A_deg"]), float(r["X_mm"])) for r in poses.values()])
-    r = model.spots(pose[:, 0], pose[:, 1], allow_unvalidated=True)
+    r = model.spots(pose[:, 0], pose[:, 1])
     table = {k: np.array([float(q[k]) for q in poses.values()]) for k in
              ("chief_x", "chief_y", "cen_x", "cen_y", "cenflux_x", "cenflux_y", "rms_d_um", "omega_sr")}
     error = {f: max(np.abs(r[f][:, i] - table[f"{t}_{a}"]).max() for i, a in enumerate("xy")) * NM
@@ -183,7 +183,7 @@ def check_python(model, c, m):
         xy = tr.pos[22][:, :2]
         centre, width = c.moments(xy[1:], w)
         flux, _ = c.moments(xy[1:], light)
-        r, (aimed, weight) = model.spots(a, x, allow_unvalidated=True), model.aim(a, x, uv * c.R_STOP, True)
+        r, (aimed, weight) = model.spots(a, x), model.aim(a, x, uv * c.R_STOP)
         eye = [np.hypot(*tr.pos[k][1:, :2].T).max() for k in (4, 5, 6)]
         worst = np.maximum(worst, [np.abs(r["chief_mm"] - xy[0]).max() * NM, np.abs(r["centroid_mm"] - centre).max() * NM,
                                    np.abs(r["flux_centroid_mm"] - flux).max() * NM, abs(r["rms_diameter_mm"] * 1e3 - width) * 1e3,
@@ -215,20 +215,10 @@ def check_interface(model, changed, ratio):
         except kind:
             return True
         return False
-    outside = model.spots([25.000001, -25.000001, 0, 0], [0, 0, 1.000001, -1.500001], allow_unvalidated=True)
-    numbers, flags = np.frombuffer(changed.lens), 0
-    for i in range(1, len(numbers)):                        # one bit in each lens number
-        keep, numbers[i] = numbers[i], np.nextafter(numbers[i], -np.inf)
-        flags += int(changed.spots(0, 0, allow_unvalidated=True)["validated"])
-        numbers[i] = keep
+    wide = model.spots(np.append(np.arange(-60, 26), 180), 0)  # larger angles work; at 180 deg there is no spot
     changed.lens.clear_radius_mm[4] = model.spots(0, 0)["eye_radius_mm"][0] - 1e-6   # the chief ray passes, one stop ray does not
-    part = changed.spots(0, 0, allow_unvalidated=True)
-    lost = model.spots(80, 0, allow_unvalidated=True)
-    check("7 only the built-in lens inside the range counts as validated",
-          bool(r["validated"].all()) and not outside["validated"].any() and not outside["status"].any()
-          and flags == 0
-          and raises(ValueError, lambda: model.spots(25.5, 0)) and raises(ValueError, lambda: model.trace(0, 1.1, [[0, 0]]))
-          and raises(ValueError, lambda: changed.spots(0, 0)))
+    part, lost = changed.spots(0, 0), wide[-1]
+    check("7 poses outside the CODE V range are calculated", not wide["status"][:-1].any() and np.isfinite(wide["chief_mm"][:-1]).all())
     fan, kind = model.trace(0, 0, model.spots(0, 0)["launch"] + np.column_stack([np.linspace(-1, 1, 201)] * 2))
     good = np.isin(kind, (0, -16))                          # the other rays are invalid
     check("7 an invalid ray and a pose without a complete spot give only NaN",
@@ -237,7 +227,7 @@ def check_interface(model, changed, ratio):
           and all(np.isnan(v).all() for v in model.aim(0, 0, [[30, 0]])))
     changed.lens.struct_size = 1
     check("7 a wrong struct size and an unknown spot are refused",
-          all(raises(RuntimeError, call) for call in (lambda: changed.spots(0, 0, True), lambda: changed.aim(0, 0, [[0, 0]], True), lambda: changed.trace(0, 0, [[0, 0]], True)))
+          all(raises(RuntimeError, call) for call in (lambda: changed.spots(0, 0), lambda: changed.aim(0, 0, [[0, 0]]), lambda: changed.trace(0, 0, [[0, 0]])))
           and all(raises(ValueError, lambda: type(model)(n, model.library)) for n in (0, 1, 3, 9) if n not in SPOTS))
     xy = np.array([[0, 0], [1.2, 0], [0, -1.2]])
     t, weight = model.aim(5, 0.3, xy)

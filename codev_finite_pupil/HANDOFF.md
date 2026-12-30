@@ -43,7 +43,9 @@ px = r["centroid_mm"] / 0.0055 + [936, 416]  # XIMEA pixels
 
 `chief_mm` is the chief ray. `centroid_mm` is the mean over the full stop. `rms_diameter_mm` is the spot size. `aim()` and `trace()` give single rays for a spot diagram, for one pose per call. A ray that misses the cornea, is blocked by it, is lost, or goes away from the camera is invalid: its class is not 0 and all its values are NaN. Class −16 is a ray outside the camera stop. Its positions are right, but it is not light on the sensor.
 
-**Validity.** CODE V checked only this case: P1 and P2, S9 = 24.21582086309779 mm, 850 nm, the built-in lens, A from −25 to +25 deg and X from −1.5 to +1.0 mm. Python raises `ValueError` for another pose or a changed lens number. `allow_unvalidated=True` calculates it anyway, but that result is not validated. The check covers the calculation. It does not show that the prescription matches the real camera. From A = +12.5 deg on, the P1 rays hit the cornea about 5 to 7 mm from its centre. The staged plan assumes a clear radius of 4.10 to 4.50 mm for the real eye, so there the P1 result may not describe the real eye.
+**Range.** The model has no angle limit. Only the cornea edge (7.0 mm radius), the lens and the stop limit the light. For X from −1.5 to +1.0 mm, P1 works from about −70 to +26 deg and P2 from at least −90 to +70 deg. If a part of the spot is blocked, `spots()` gives status 4 and NaN. `trace()` still gives the single rays. The option `allow_unvalidated` does not exist any more.
+
+**Comparison with CODE V.** It used P1 and P2, S9 = 24.21582086309779 mm, 850 nm, the built-in lens, A from −25 to +25 deg and X from −1.5 to +1.0 mm. The field `validated` is 1 in this range. It is information only: the equations are the same at every pose. The check covers the calculation. It does not show that the prescription matches the real camera. From A = +12.5 deg on, the P1 rays hit the cornea about 5 to 7 mm from its centre. The staged plan assumes a clear radius of 4.10 to 4.50 mm for the real eye, so there the P1 result may not describe the real eye.
 
 ## 1b. The CODE V model
 

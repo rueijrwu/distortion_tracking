@@ -87,16 +87,18 @@ void normalize(double *v) {
 bool cross_surface(const p2f_canon_lens &l, int k, double n1, Ray &r) {
     double *q = r.q, *e = r.e;
     const double c = l.curvature_per_mm[k], kk = 1 + l.conic[k], n2 = l.index[k];
-    const double s0 = q[2] / e[2];
-    q[0] -= s0 * e[0];
-    q[1] -= s0 * e[1];
-    q[2] = 0;
-    if (c != 0) {
+    // Start at the point nearest to the vertex (flat surface: on the plane). A ray at any angle to the axis keeps its precision.
+    const double s0 = c == 0 ? q[2] / e[2] : q[0] * e[0] + q[1] * e[1] + q[2] * e[2];
+    for (int i = 0; i < 3; ++i) q[i] -= s0 * e[i];
+    if (c == 0) {
+        q[2] = 0;
+    } else {
         const double a = c * (e[0] * e[0] + e[1] * e[1] + kk * e[2] * e[2]);
-        const double b = c * (q[0] * e[0] + q[1] * e[1]) - e[2];
-        const double g = c * (q[0] * q[0] + q[1] * q[1]);
+        const double b = c * (q[0] * e[0] + q[1] * e[1] + kk * q[2] * e[2]) - e[2];
+        const double g = c * (q[0] * q[0] + q[1] * q[1] + kk * q[2] * q[2]) - 2 * q[2];
         const double w = std::sqrt(b * b - a * g);
-        const double s = k < 6 ? g / (w - b) : g / (-b - w);  // the side that the light comes from
+        // Root (-b - w) / a or (-b + w) / a: the side that the light comes from. Each in the form without cancellation.
+        const double s = k < 6 ? (b > 0 ? (-b - w) / a : g / (w - b)) : (b < 0 ? (w - b) / a : g / (-b - w));
         for (int i = 0; i < 3; ++i) q[i] += s * e[i];
         if (!(c * kk * q[2] < 1)) return false;                // the vertex half, also for NaN
     }
@@ -190,7 +192,7 @@ bool aim(const System &s, int k, double x, double y, double *t, Slope &j) {
 }
 
 // Chief ray: start from the mirror law at the sphere of S5 alone, aim at the centre of S9, then of S16.
-bool chief_ray(const System &s, double *t, Slope &j) {
+bool direct_chief_ray(const System &s, double *t, Slope &j) {
     const p2f_canon_lens &l = s.lens;
     const double radius = 1 / l.curvature_per_mm[5], centre = l.thickness_mm[4] + radius;
     double led[3], u[3], v[3], n[3], d[3] = {};
@@ -210,6 +212,16 @@ bool chief_ray(const System &s, double *t, Slope &j) {
     return aim(s, kPupil, 0, 0, t, j) && aim(s, kStop, 0, 0, t, j);
 }
 
+// Chief ray at any pose. If the direct start fails, follow the ray from A = 0 in steps of 1 deg.
+bool chief_ray(const System &s, double angle, double x, double *t, Slope &j) {
+    if (direct_chief_ray(s, t, j)) return true;
+    if (!(std::abs(angle) <= 180) || !direct_chief_ray(System(s.lens, 0, x), t, j)) return false;
+    const int steps = int(std::ceil(std::abs(angle)));
+    for (int i = 1; i <= steps; ++i)
+        if (!aim(i == steps ? s : System(s.lens, angle * i / steps, x), kStop, 0, 0, t, j)) return false;
+    return steps > 0;
+}
+
 // Launch through a point of S16, started from the chief ray. weight: source solid angle per stop area.
 bool stop_ray(const System &s, const double *chief, const Slope &j0, double x, double y, double *t, double &weight) {
     Slope j;
@@ -221,10 +233,10 @@ bool stop_ray(const System &s, const double *chief, const Slope &j0, double x, d
     return true;
 }
 
-bool spot(const System &s, p2f_canon_spot &o) {
+bool spot(const System &s, double angle, double x_mm, p2f_canon_spot &o) {
     Slope j;
     double chief[2], sensor[2] = {}, sum = 0, flux = 0, m[5] = {};
-    if (!chief_ray(s, chief, j)) return false;
+    if (!chief_ray(s, angle, x_mm, chief, j)) return false;
     if (trace(s, chief[0], chief[1], kSensor, [&](int, int k, const Ray &r) {
             if (k == kSensor) { sensor[0] = r.q[0]; sensor[1] = r.q[1]; }
         }) != 0) return false;
@@ -279,7 +291,7 @@ p2f_status p2f_canon_spots(const p2f_canon_lens *lens, uint32_t count, const dou
     for (uint32_t i = 0; i < count; ++i) {
         const double angle = poses[2 * std::size_t(i)], x = poses[2 * std::size_t(i) + 1];
         p2f_canon_spot &o = spots[i];
-        if (spot(System(*lens, angle, x), o)) {
+        if (spot(System(*lens, angle, x), angle, x, o)) {
             o.status = P2F_OK;
             o.validated = validated(*lens, angle, x);
         } else {
@@ -295,7 +307,7 @@ p2f_status p2f_canon_aim(const p2f_canon_lens *lens, const double *pose, uint32_
     const System s(*lens, pose[0], pose[1]);
     Slope j;
     double chief[2];
-    if (!chief_ray(s, chief, j)) return P2F_RAY_FAILURE;
+    if (!chief_ray(s, pose[0], pose[1], chief, j)) return P2F_RAY_FAILURE;
     for (std::size_t i = 0; i < count; ++i) {
         double w = kNaN, *t = launch + 2 * i;
         if (!stop_ray(s, chief, j, stop_xy[2 * i], stop_xy[2 * i + 1], t, w)) t[0] = t[1] = w = kNaN;

@@ -1,9 +1,8 @@
 /* Forward trace of one Purkinje spot through the full Canon lens and its real stop (surface S16).
  *
- * Checked against CODE V only for: spots P1 and P2, the built-in lens (S9 = 24.21582086309779 mm, 850 nm),
- * eye angle A from -25 to +25 deg and stage position X from -1.5 to +1.0 mm.
- * Outside this range, or with a changed lens, the functions still calculate, but the result is not
- * CODE V-validated. p2f_canon_spot.validated tells the difference. */
+ * The equations are the same at every pose. Only the cornea, the lens and the stop limit the rays. A spot that is
+ * blocked gives NaN. The comparison with CODE V used P1 and P2 with the built-in lens (S9 = 24.21582086309779 mm,
+ * 850 nm), A from -25 to +25 deg and X from -1.5 to +1.0 mm. p2f_canon_spot.validated = 1 marks this range. */
 #ifndef P2_CANON_H
 #define P2_CANON_H
 
@@ -36,7 +35,7 @@ typedef struct {
     double rms_diameter_mm, solid_angle_sr;
     double eye_radius_mm[3];            /* S4, S5, S6: largest crossing radius of the 96 sample rays */
     int32_t status;                     /* P2F_OK, or P2F_RAY_FAILURE and all values NaN */
-    int32_t validated;                  /* 1: built-in lens, and the pose is inside the checked range */
+    int32_t validated;                  /* information only. 1: built-in lens, pose in the range compared with CODE V */
 } p2f_canon_spot;
 
 /* Built-in lens of a spot, generated from the CODE V model with this SHA-256. */

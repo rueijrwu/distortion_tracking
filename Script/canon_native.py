@@ -6,8 +6,9 @@ It needs only NumPy and the native library. It does not need CODE V, the canon_p
     r = CanonModel(1).spots([-5, 0, 5], 0.0)     # 1 = P1, 2 = P2 (default). A in deg, X in mm
     r["chief_mm"], r["centroid_mm"], r["rms_diameter_mm"]
 
-Validated against CODE V: spots P1 and P2, the built-in lens (S9 = 24.21582086309779 mm, 850 nm), A -25 to +25 deg,
-X -1.5 to +1.0 mm. Other poses or a changed lens raise ValueError, unless allow_unvalidated=True.
+It works at every pose where the cornea, the lens and the stop pass the light. A blocked spot gives NaN and status 4.
+The comparison with CODE V used the built-in lens (S9 = 24.21582086309779 mm, 850 nm), A -25 to +25 deg and
+X -1.5 to +1.0 mm. The field "validated" is 1 there. It is information only.
 
     python Script/canon_native.py grid           # writes one file to runs/canon_native
 """
@@ -50,7 +51,7 @@ def _pairs(values):
 
 
 class CanonModel:
-    """One spot of the rig. A change of .lens is a test case: its results are not CODE V-validated."""
+    """One spot of the rig. .lens holds the lens data and can be changed."""
 
     def __init__(self, spot=2, library=None):
         self.library = library_path(library)
@@ -66,41 +67,30 @@ class CanonModel:
         self.lens, self.model_sha256 = Lens(), dll.p2f_canon_model_sha256().decode()
         if dll.p2f_canon_default_lens(spot, self.lens) != 0:
             raise ValueError(f"The library has no built-in lens for spot P{spot}.")
-        self._built_in = bytes(self.lens)
-
-    def _ready(self, pose, allow):
-        pose = np.array(pose, float)
-        inside = (np.abs(pose[..., 0]) <= A_RANGE[1] + 1e-9) & (np.abs(pose[..., 1] + 0.25) <= 1.25 + 1e-9)
-        if not allow and not (inside.all() and bytes(self.lens) == self._built_in):
-            raise ValueError("Not CODE V-validated: the pose is outside A -25 to +25 deg, X -1.5 to +1.0 mm, "
-                             "or the lens was changed. Use allow_unvalidated=True to calculate it anyway.")
-        return pose
 
     @staticmethod
     def _check(status):
         if status:
             raise RuntimeError({1: "Bad input.", 4: "No chief ray at this pose."}.get(status, f"Status {status}."))
 
-    def spots(self, angle_deg, x_mm, allow_unvalidated=False):
+    def spots(self, angle_deg, x_mm):
         """Chief ray, centroids and spot size. The result has the shape of the inputs and the fields of SPOT."""
         a, x = np.broadcast_arrays(np.asarray(angle_deg, float), np.asarray(x_mm, float))
-        pose = np.ascontiguousarray(self._ready(np.stack([a, x], -1), allow_unvalidated))
+        pose = np.ascontiguousarray(np.stack([a, x], -1))
         out = np.zeros(a.shape, SPOT)
         self._check(self._dll.p2f_canon_spots(self.lens, a.size, _pointer(pose), out.ctypes.data))
-        if not allow_unvalidated and np.any(out["status"]):
-            raise RuntimeError("A ray was lost at one or more poses.")
         return out
 
-    def aim(self, angle_deg, x_mm, stop_xy_mm, allow_unvalidated=False):
+    def aim(self, angle_deg, x_mm, stop_xy_mm):
         """Launch tangents (n, 2) through points of the stop S16, and the source solid angle per stop area."""
-        pose, xy = self._ready([float(angle_deg), float(x_mm)], allow_unvalidated), _pairs(stop_xy_mm)
+        pose, xy = np.array([float(angle_deg), float(x_mm)]), _pairs(stop_xy_mm)
         t, w = np.empty(xy.shape), np.empty(len(xy))
         self._check(self._dll.p2f_canon_aim(self.lens, _pointer(pose), len(xy), _pointer(xy), _pointer(t), _pointer(w)))
         return t, w
 
-    def trace(self, angle_deg, x_mm, launch, allow_unvalidated=False):
+    def trace(self, angle_deg, x_mm, launch):
         """States (n, 17, 6) at SURFACES and the class of each ray: 0 passed, -16 outside the stop, else invalid (NaN)."""
-        pose, t = self._ready([float(angle_deg), float(x_mm)], allow_unvalidated), _pairs(launch)
+        pose, t = np.array([float(angle_deg), float(x_mm)]), _pairs(launch)
         state, kind = np.empty((len(t), 17, 6)), np.empty(len(t), np.int32)
         self._check(self._dll.p2f_canon_trace(self.lens, _pointer(pose), len(t), _pointer(t), _pointer(state),
                                               _pointer(kind, ct.c_int32)))
@@ -108,7 +98,7 @@ class CanonModel:
 
 
 def grid(spot, da, dx):
-    """Table over the validated range. Read it between the points with a cubic spline in A and X."""
+    """Table over the range compared with CODE V. Read it between the points with a cubic spline in A and X."""
     na, nx = round(50 / da), round(2.5 / dx)
     if min(na, nx) < 1 or abs(na * da - 50) > 1e-9 or abs(nx * dx - 2.5) > 1e-9:
         raise SystemExit("The step in A must divide 50 deg, and the step in X must divide 2.5 mm.")
@@ -123,7 +113,7 @@ def grid(spot, da, dx):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p = ap.add_subparsers(dest="command", required=True).add_parser("grid", help="table over the validated range")
+    p = ap.add_subparsers(dest="command", required=True).add_parser("grid", help="table, A -25 to +25 deg, X -1.5 to +1.0 mm")
     p.add_argument("--spot", type=int, default=2)
     p.add_argument("--da", type=float, default=0.5, help="step in A, deg")
     p.add_argument("--dx", type=float, default=0.1, help="step in X, mm")
