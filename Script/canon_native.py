@@ -41,6 +41,14 @@ def _pointer(a, kind=_D):
     return a.ctypes.data_as(ct.POINTER(kind))
 
 
+def _pairs(values):
+    """(n, 2) doubles row by row, as the library reads them. np.array([x, y]).T is stored column by column."""
+    a = np.ascontiguousarray(np.atleast_2d(values), float)
+    if a.ndim != 2 or a.shape[1] != 2:
+        raise ValueError("Give an array of shape (n, 2).")
+    return a
+
+
 class CanonModel:
     """One spot of the rig. A change of .lens is a test case: its results are not CODE V-validated."""
 
@@ -85,14 +93,14 @@ class CanonModel:
 
     def aim(self, angle_deg, x_mm, stop_xy_mm, allow_unvalidated=False):
         """Launch tangents (n, 2) through points of the stop S16, and the source solid angle per stop area."""
-        pose, xy = self._ready([angle_deg, x_mm], allow_unvalidated), np.array(stop_xy_mm, float).reshape(-1, 2)
+        pose, xy = self._ready([angle_deg, x_mm], allow_unvalidated), _pairs(stop_xy_mm)
         t, w = np.empty(xy.shape), np.empty(len(xy))
         self._check(self._dll.p2f_canon_aim(self.lens, _pointer(pose), len(xy), _pointer(xy), _pointer(t), _pointer(w)))
         return t, w
 
     def trace(self, angle_deg, x_mm, launch, allow_unvalidated=False):
         """States (n, 17, 6) at SURFACES and the class of each ray."""
-        pose, t = self._ready([angle_deg, x_mm], allow_unvalidated), np.array(launch, float).reshape(-1, 2)
+        pose, t = self._ready([angle_deg, x_mm], allow_unvalidated), _pairs(launch)
         state, kind = np.empty((len(t), 17, 6)), np.empty(len(t), np.int32)
         self._check(self._dll.p2f_canon_trace(self.lens, _pointer(pose), len(t), _pointer(t), _pointer(state),
                                               _pointer(kind, ct.c_int32)))
