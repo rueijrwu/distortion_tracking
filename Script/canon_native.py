@@ -1,12 +1,12 @@
 """Thin Python interface to the Canon forward trace of the native library (native/include/p2_canon.h).
 
-It needs only NumPy and the native library. It does not need CODE V, canon_p2.py or a data file.
+It needs only NumPy and the native library. It does not need CODE V, the canon_p*.py scripts or a data file.
 
     from canon_native import CanonModel
-    r = CanonModel().spots([-5, 0, 5], 0.0)      # A in deg, X in mm
+    r = CanonModel(1).spots([-5, 0, 5], 0.0)     # 1 = P1, 2 = P2 (default). A in deg, X in mm
     r["chief_mm"], r["centroid_mm"], r["rms_diameter_mm"]
 
-Validated against CODE V: spot P2, the built-in lens (S9 = 24.21582086309779 mm, 850 nm), A -25 to +25 deg,
+Validated against CODE V: spots P1 and P2, the built-in lens (S9 = 24.21582086309779 mm, 850 nm), A -25 to +25 deg,
 X -1.5 to +1.0 mm. Other poses or a changed lens raise ValueError, unless allow_unvalidated=True.
 
     python Script/canon_native.py grid           # writes one file to runs/canon_native
@@ -99,7 +99,7 @@ class CanonModel:
         return t, w
 
     def trace(self, angle_deg, x_mm, launch, allow_unvalidated=False):
-        """States (n, 17, 6) at SURFACES and the class of each ray."""
+        """States (n, 17, 6) at SURFACES and the class of each ray: 0 passed, -16 outside the stop, else invalid (NaN)."""
         pose, t = self._ready([float(angle_deg), float(x_mm)], allow_unvalidated), _pairs(launch)
         state, kind = np.empty((len(t), 17, 6)), np.empty(len(t), np.int32)
         self._check(self._dll.p2f_canon_trace(self.lens, _pointer(pose), len(t), _pointer(t), _pointer(state),

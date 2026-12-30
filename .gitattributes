@@ -4,5 +4,6 @@ Lens/p2_finite_normal.seq text eol=crlf
 # These files are identified by their bytes (SHA-256). Git must not change their line ends.
 codev_finite_pupil/*.seq -text
 codev_finite_pupil/reference/** -text
+Script/canon_p1.py -text
 Script/canon_p2.py -text
 native/bin/** binary

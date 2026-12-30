@@ -2,6 +2,40 @@
 
 **Current handoff, 2026-11-16: goal closed; FL is the accepted default and F/quadratic is the fallback or future option.** The user accepts approximately 1 arcmin FL gaze error. Current theory is [P4_MODEL.md](P4_MODEL.md), procedures/constants/results are [P4_IMPLEMENTATION.md](P4_IMPLEMENTATION.md), and the current documentation contract is `CURRENT_PLAN.md` Section 17. The dated closure at the end records the completed comparison and distinguishes the unchanged strict `CLOSE: F` verdict from this later user acceptance. Earlier model/status/protocol statements below are historical unless explicitly restated in that closure.
 
+## 2026-12-30: P1 forward model with the full Canon lens, validated against CODE V (XIMEA)
+
+**Result.** P1 (zoom Z1, field F2) agrees with CODE V at the same 19 poses as P2. The run used the same model file and S9 = 24.21582086309779 mm. The script is `Script\canon_p1.py` (SHA-256 starts `20add0e9`). The plan is `CURRENT_PLAN.md` Section 24.
+
+- Ray positions: at most 3.0e-7 nm over 64,887 rays (limit 1 nm). No ray has a different class.
+- RMS diameter against `RMSSPOT`: at most 0.20 % (limit 1 %).
+- All rays inside the stop reach the sensor at every pose.
+
+| Pose | A (deg) | X (mm) | Chief ray x, y (px) | Centroid x, y (px) | RMS diameter (um) | Minus pinhole x, y (px) |
+|---|---:|---:|---|---|---:|---|
+| 201 | -25 | -1.5 | 1510.023, 609.193 | 1510.085, 609.228 | 31.21 | -6.39, -2.11 |
+| 202 | -25 | 0 | 1385.196, 607.741 | 1385.242, 607.776 | 13.95 | -4.89, -2.06 |
+| 203 | -25 | 1 | 1303.718, 606.591 | 1303.754, 606.626 | 11.05 | -3.95, -2.02 |
+| 204 | -12.5 | -1.5 | 1340.883, 613.507 | 1340.923, 613.543 | 22.01 | -4.41, -2.12 |
+| 205 | -12.5 | 0 | 1219.484, 611.961 | 1219.509, 611.996 | 10.57 | -3.03, -2.07 |
+| 206 | -12.5 | 1 | 1140.301, 610.739 | 1140.315, 610.775 | 17.94 | -2.16, -2.04 |
+| 1 | -4 | -1.5 | 1245.390, 616.101 | 1245.418, 616.137 | 13.61 | -3.32, -2.13 |
+| 6 | -4 | 1 | 1049.479, 613.174 | 1049.481, 613.210 | 27.34 | -1.18, -2.06 |
+| 25 | 0 | -1.5 | 1207.583, 617.168 | 1207.606, 617.204 | 10.78 | -2.90, -2.13 |
+| 28 | 0 | 0 | 1090.398, 615.476 | 1090.406, 615.512 | 20.38 | -1.62, -2.09 |
+| 30 | 0 | 1 | 1014.006, 614.153 | 1014.004, 614.189 | 32.77 | -0.81, -2.06 |
+| 37 | 2 | -1.5 | 1190.578, 617.655 | 1190.599, 617.692 | 10.35 | -2.71, -2.13 |
+| 42 | 2 | 1 | 998.189, 614.594 | 998.184, 614.630 | 35.67 | -0.64, -2.06 |
+| 207 | 12.5 | -1.5 | 1123.806, 619.615 | 1123.818, 619.651 | 20.35 | -1.98, -2.13 |
+| 208 | 12.5 | 0 | 1011.124, 617.733 | 1011.120, 617.769 | 39.24 | -0.78, -2.09 |
+| 209 | 12.5 | 1 | 937.686, 616.282 | 937.673, 616.317 | 52.33 | -0.01, -2.07 |
+| 210 | 25 | -1.5 | 1096.673, 620.314 | 1096.681, 620.350 | 40.90 | -1.67, -2.12 |
+| 211 | 25 | 0 | 988.172, 618.210 | 988.165, 618.246 | 60.37 | -0.53, -2.08 |
+| 212 | 25 | 1 | 917.440, 616.616 | 917.424, 616.651 | 73.40 | 0.20, -2.05 |
+
+**Limits.** The limits of the P2 entry apply. In addition, from A = +12.5 deg on, the P1 rays hit the cornea about 5 to 7 mm from its centre. The staged plan assumes a clear radius of 4.10 to 4.50 mm for the real eye.
+
+**First attempt.** It stopped at the zero pose on two test rays outside the image. One went away from the camera, and the trace took another crossing in the lens than CODE V. All other rays agreed. The user then decided that a ray outside the cornea or a lost ray only needs to be invalid (NaN). The C++ library does this now.
+
 ## 2026-12-30: P2 forward model with the full Canon lens, validated against CODE V (XIMEA)
 
 **Result.** The Python forward model is validated against CODE V for P2 (zoom Z2, field F1). It was tested in CODE V at 19 poses, for A from -25 to +25 deg and X from -1.5 to +1.0 mm. The plan is `CURRENT_PLAN.md` Section 22. The script is `Script\canon_p2.py` (SHA-256 starts `9b196637`). The model is `codev_finite_pupil\p2_canon_model.seq` (SHA-256 starts `8d652d88`), with S9 = 24.21582086309779 mm.

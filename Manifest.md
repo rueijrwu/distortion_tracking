@@ -7,7 +7,7 @@ Project-specific facts for DistortionTracking. Agent workflow rules live in `CLA
 | Work | Starting point | Role |
 | --- | --- | --- |
 | Finite-source P1/P2 tracking | [Final model and usage](MODEL_P1_P2.md) · [Single command-line entry point](Script/p2_finite.py) | Calibrate corneal geometry from P1 and P2, then jointly estimate gaze and lateral translation. |
-| Full Canon lens model of the artificial-eye bench | [Handoff](codev_finite_pupil/HANDOFF.md) · [Python binding](Script/canon_native.py) | Forward trace of P2 through the full Canon lens in C++, validated against CODE V. P1 follows. |
+| Full Canon lens model of the artificial-eye bench | [Handoff](codev_finite_pupil/HANDOFF.md) · [Python binding](Script/canon_native.py) | Forward trace of P1 and P2 through the full Canon lens in C++, validated against CODE V. |
 | Earlier finite-source studies | [Study record](Script/finite_studies/STUDIES.md) · [Replay directory](Script/finite_studies/) | Single-axis sweeps, figures, polynomial and radius tests, difference-only gaze, and estimator comparisons. |
 | P4 gaze tracking | [Theory](P4_MODEL.md) · [Implementation](P4_IMPLEMENTATION.md) | The accepted FL model, its F/quadratic fallback, and the preserved selection evidence. |
 | Experiment history | [Record](Record.md) · [Plan and handoffs](CURRENT_PLAN.md) | Prior decisions, test protocols, and project provenance. |
@@ -29,7 +29,7 @@ Project-specific facts for DistortionTracking. Agent workflow rules live in `CLA
 - The [C++ shared library and Python binding](native/README.md) expose prediction, pose estimation and the sensitivity matrix. Run `python Script/p2_finite.py benchmark --frames 2048` to measure end-to-end calls from Python with centroids supplied in memory.
 - `Script/canon_native.py` is the thin binding of the Canon trace in the C++ library. `python Script/canon_native.py grid` writes a table over the validated range.
 - `python native/tests/check_canon.py` checks the library against the stored CODE V rays. It needs no build and no CODE V. Run it after each pull or source change.
-- `Script/canon_p2.py` is the CODE V validation record for P2. Do not change it: its hash is part of the gate results.
+- `Script/canon_p1.py` and `Script/canon_p2.py` are the CODE V validation records. Do not change them: their hashes are part of the gate results.
 - To list or replay historical finite experiments, use `python Script/finite_studies --list` or `python Script/finite_studies STUDY [original arguments]`. The protected P4 scripts from the earlier handoff remain separate.
 - `Script\p4_tiltA0.py` implements the alternative tilt model. In round 1 (round number not audited), it supports only rung L0. Its options are `--rung L0` and `--selftest`.
 - The FL entry point is `Script\p4_linA.py`. Import chain: `p4_linA` -> `p4_final` -> `p4_accom_test` plus the `p4_a0_*` helpers.

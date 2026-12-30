@@ -1,0 +1,359 @@
+{
+ "gate": "G1",
+ "result": "PASS",
+ "failed": [],
+ "model": "8d652d880ca88fcbe7555df9b4cdfdca88733d8cad2e1db4bea530295f66e1d1",
+ "script": "20add0e936c2ec0c3e06ac798ab7f6de2056ea64385c7dd9c0090b34e75057aa",
+ "time": "2026-12-30T12:15:15.634896",
+ "checks": {
+  "loaded lens values, worst (CUY S5 Z1)": {
+   "value": 4.3745021082219693e-16,
+   "limit": "<= 1e-12",
+   "result": "PASS"
+  },
+  "indices": {
+   "value": 0.0,
+   "limit": "<= 1e-12",
+   "result": "PASS"
+  },
+  "first block, header": {
+   "value": 5.551115123125783e-17,
+   "limit": "<= 1e-12",
+   "result": "PASS"
+  },
+  "first block, ray ids": {
+   "value": true,
+   "limit": "== True",
+   "result": "PASS"
+  },
+  "first block, launch echo": {
+   "value": 1.1102230246251565e-16,
+   "limit": "<= 1e-15",
+   "result": "PASS"
+  },
+  "first block, class OTHER": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "first block, class mismatch": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "first block, RAYSIN status mismatch": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "first block, clipped rays without coordinates": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "first block, Python trace (nm)": {
+   "value": 1.2323475573339238e-07,
+   "limit": "<= 1.0",
+   "result": "PASS"
+  },
+  "first block, RAYTRA-RAYSIN (mm)": {
+   "value": 1.1102230246251565e-14,
+   "limit": "<= 1e-09",
+   "result": "PASS"
+  },
+  "first block, S16 target (mm)": {
+   "value": 6.541989172603735e-14,
+   "limit": "<= 1e-07",
+   "result": "PASS"
+  },
+  "first block, staged rays (nm)": {
+   "value": 5.548006498656832e-06,
+   "limit": "<= 1.0",
+   "result": "PASS"
+  },
+  "first block, rays that RAYSIN loses at another surface": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "same lens data in both blocks": {
+   "value": true,
+   "limit": "== True",
+   "result": "PASS"
+  },
+  "header": {
+   "value": 5.551115123125783e-17,
+   "limit": "<= 1e-12",
+   "result": "PASS"
+  },
+  "ray ids": {
+   "value": true,
+   "limit": "== True",
+   "result": "PASS"
+  },
+  "launch echo": {
+   "value": 1.1102230246251565e-16,
+   "limit": "<= 1e-15",
+   "result": "PASS"
+  },
+  "class OTHER": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "class mismatch": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "RAYSIN status mismatch": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "clipped rays without coordinates": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "Python trace (nm)": {
+   "value": 1.694200335577989e-07,
+   "limit": "<= 1.0",
+   "result": "PASS"
+  },
+  "RAYTRA-RAYSIN (mm)": {
+   "value": 1.687538997430238e-14,
+   "limit": "<= 1e-09",
+   "result": "PASS"
+  },
+  "S16 target (mm)": {
+   "value": 4.963418565040456e-12,
+   "limit": "<= 1e-07",
+   "result": "PASS"
+  },
+  "staged rays (nm)": {
+   "value": 5.548006498656832e-06,
+   "limit": "<= 1.0",
+   "result": "PASS"
+  },
+  "set E inside": {
+   "value": 72,
+   "limit": "== 72",
+   "result": "PASS"
+  },
+  "set E outside": {
+   "value": 72,
+   "limit": "== 72",
+   "result": "PASS"
+  },
+  "NOLAUNCH": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "convergence Q-T (px)": {
+   "value": 2.2204460492503133e-13,
+   "limit": "<= 0.001",
+   "result": "PASS"
+  },
+  "convergence Q-T (width)": {
+   "value": 3.879119248040297e-12,
+   "limit": "<= 0.002",
+   "result": "PASS"
+  },
+  "convergence Q-D (px)": {
+   "value": 1.606188531672553e-05,
+   "limit": "<= 0.001",
+   "result": "PASS"
+  },
+  "convergence Q-D (width)": {
+   "value": 0.00023230887356040508,
+   "limit": "<= 0.002",
+   "result": "PASS"
+  },
+  "rays that RAYSIN loses at another surface": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "control ray classes": {
+   "value": [
+    -4,
+    10,
+    4,
+    -4,
+    4,
+    10,
+    15,
+    15,
+    -4,
+    15,
+    15,
+    10,
+    -4
+   ],
+   "limit": "== [-4, 10, 4, -4, 4, 10, 15, 15, -4, 15, 15, 10, -4]",
+   "result": "PASS"
+  },
+  "P1 baseline against the 24.4 table (nm)": {
+   "value": 1.433297924791077e-07,
+   "limit": "<= 1.0",
+   "result": "PASS"
+  },
+  "vig header": {
+   "value": 0.0,
+   "limit": "<= 1e-12",
+   "result": "PASS"
+  },
+  "vig R1 RER": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "vig R1 is the chief ray (nm)": {
+   "value": 7.555935044312179e-08,
+   "limit": "<= 1.0",
+   "result": "PASS"
+  },
+  "vig R2-R5 RER": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "vig R2-R5 on S16, radius/r - 1": {
+   "value": 1.0955603091389321e-10,
+   "limit": "<= 1e-06",
+   "result": "PASS"
+  },
+  "vig R2-R5 on S4, S5 (mm)": {
+   "value": 3.4762904908728105,
+   "limit": "<= 7.0",
+   "result": "PASS"
+  },
+  "vig factors": {
+   "value": 8.243450366762772e-11,
+   "limit": "<= 1e-06",
+   "result": "PASS"
+  },
+  "vig half-widths": {
+   "value": 1.0976908271231878e-10,
+   "limit": "<= 1e-06",
+   "result": "PASS"
+  },
+  "RMSSPOT ratio to set Q - 1": {
+   "value": 0.0005332147951084831,
+   "limit": "<= 0.01",
+   "result": "PASS"
+  },
+  "vig set G counts": {
+   "value": [
+    1013,
+    28,
+    36,
+    180
+   ],
+   "limit": "== [1013, 28, 36, 180]",
+   "result": "PASS"
+  },
+  "vig set G blocked by another surface": {
+   "value": 0,
+   "limit": "== 0",
+   "result": "PASS"
+  },
+  "vig gives the saved factors": {
+   "value": 5.551115123125783e-17,
+   "limit": "<= 1e-06",
+   "result": "PASS"
+  },
+  "model hash unchanged": {
+   "value": "8d652d880ca88fcbe7555df9b4cdfdca88733d8cad2e1db4bea530295f66e1d1",
+   "limit": "== 8d652d880ca88fcbe7555df9b4cdfdca88733d8cad2e1db4bea530295f66e1d1",
+   "result": "PASS"
+  }
+ },
+ "codev": "2024.03.SR1;Build (42748259)",
+ "indices": {
+  "10": 1.6136816011848667,
+  "12": 1.6880830387886832,
+  "14": 1.6566693361403213,
+  "17": 1.6813328684671258,
+  "18": 1.7844976433564883,
+  "20": 1.7083235587739705
+ },
+ "seconds_per_ray_first_block": 0.00084111999720335,
+ "seconds_per_ray": 0.0005231549965632932,
+ "seconds_vig": 0.7255101995542645,
+ "baseline": {
+  "edge_in_pass": 72,
+  "edge_out_stop": 72,
+  "chief_x": 0.8491879754968567,
+  "chief_y": 1.0971189145830862,
+  "cen_x": 0.8492305974550579,
+  "cen_y": 1.0973162376310213,
+  "cenflux_x": 0.8492345086354138,
+  "cenflux_y": 1.0973239550400524,
+  "rms_d_um": 20.378111649476622,
+  "rmsflux_d_um": 20.379841497717333,
+  "chief_px_x": 1090.3978137267013,
+  "chief_px_y": 615.4761662878338,
+  "cen_px_x": 1090.405563173647,
+  "cen_px_y": 615.5120432056402,
+  "method": "ring",
+  "n_total": 1257,
+  "n_pass": 1257,
+  "n_stop": 0,
+  "n_cornea": 0,
+  "n_fail": 0,
+  "n_nolaunch": 0,
+  "T_stop": 1.0,
+  "omega_sr": 1.5013337794877512e-05,
+  "r4_max": 3.4856574518421986,
+  "r5_max": 3.4856574518421986,
+  "r6_max": 3.4856574518421986,
+  "n_r6_gt7": 0,
+  "n_gt410": 0,
+  "n_gt450": 0,
+  "conv_px": 1.606188531672553e-05,
+  "conv_width": 0.00023230887356040508,
+  "max_dev_nm": 1.694200335577989e-07
+ },
+ "vig": {
+  "EPD_mm": 0.158885,
+  "ENP_mm": -10.47660226556376,
+  "vuy": 0.02588923756793826,
+  "vly": 0.024961265046888115,
+  "vux": 0.24906460066768177,
+  "vlx": 0.25162458224908835,
+  "pred_vuy": 0.025889237500207773,
+  "pred_vly": 0.024961264975441932,
+  "pred_vux": 0.24906460058524726,
+  "pred_vlx": 0.2516245822174188,
+  "hy_p": 2.7136611341889716,
+  "hy_m": 2.7162462641979745,
+  "hx_p": 2.0919430172058604,
+  "hx_m": 2.08481146421452,
+  "r16_R2": 0.9999999999305073,
+  "r16_R3": 0.9999999999267684,
+  "r16_R4": 0.999999999890444,
+  "r16_R5": 0.9999999999576681,
+  "omega_vig_sr": 1.4946677954910376e-05,
+  "r1_rer": 0,
+  "r1_dev_nm": 7.555935044312179e-08,
+  "seeded": 0,
+  "rms_codev_um": 20.388977560104497,
+  "ell_clip": 0.027756330146701796,
+  "ell_unfilled": 0.032201321648733024,
+  "outline_min": 0.9512956007590386,
+  "outline_max": 1.0464444497329881,
+  "g_in_pass": 1013,
+  "g_in_stop": 28,
+  "g_out_pass": 36,
+  "g_out_stop": 180,
+  "vig_status": "OK",
+  "vuy_f1_z2": -5.783544577475652e-06
+ },
+ "run_minutes": 0.7955108675588906,
+ "own_processes_ended": [],
+ "part_rays": 5000,
+ "rms_factor": 1.0
+}

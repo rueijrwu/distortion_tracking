@@ -2,15 +2,15 @@
 
 ## 23. P2 forward trace in C++, Python binding, and handoff
 
-**Status: version 3, 2026-12-30. P2 is implemented and pushed.** The coordinator reported: commits `a513ec0` and `6b451c2` are on the branch `codev-finite-pupil`, with both built libraries. Gates 0 to 8a passed on the files of `a513ec0`. `6b451c2` changes only the Python binding and the test; for it, 23.5 has the result of a trial. The user asked for an immediate push, so it came before gate 8b, before the end of the code review, and before P1. 23.8 has the state of each step. P1 follows in a second push (Section 24).
+**Status: version 4, 2026-12-30. P2 is implemented and pushed.** The coordinator reported: commits `a513ec0` and `6b451c2` are on the branch `codev-finite-pupil`, with both built libraries. Gates 0 to 8a passed on the files of `a513ec0`. `6b451c2` changes only the Python binding and the test; for it, 23.5 has the result of a trial. The user asked for an immediate push, so it came before gate 8b, before the end of the code review, and before P1. 23.8 has the state of each step. P1 follows in a second push (Section 24).
 
 **Decisions of the user, as the coordinator reported them:** the C++ code for P2, then the handoff, the commit and the push. The other rig uses the C++ code only. Git ignores `runs\`, so the built library itself must come from Git.
 
-**New in version 3:**
+**New in versions 3 and 4:**
 
 1. The state after the first push (23.8), and the result of gate 8b in a trial (23.5).
 2. An error in the Python binding that was found after the first push (23.4, item 6).
-3. One more exception in gate 5, which P1 needs (23.4, item 5).
+3. An invalid ray gives only NaN (23.2), and the test is shorter (23.5). Both changes go into the second push (24.8).
 4. The outline of `HANDOFF.md` is removed, because this file is written.
 
 In short:
@@ -73,7 +73,11 @@ p2f_status  p2f_canon_trace(const p2f_canon_lens *lens, const double pose[2], ui
 - **`p2f_canon_spots`** is the fast function: one result for each pose.
 - **`p2f_canon_aim`** gives the launch slopes of the rays through chosen points of S16, and the source solid angle per stop area as a weight. With `p2f_canon_trace` it gives any spot diagram.
 - **`p2f_canon_trace`** gives position and direction at S4, S5, S6 and S9 to S22 (`ray_count` x 17 x 6), in the frame of each surface. The direction is the one after the surface.
-- **Class:** 0 passed. +k: no crossing or total reflection at surface k. −k: outside the clear radius of surface k, and the ray goes on. The first event counts. From the surface where a ray is lost, all values are NaN.
+- **Class of a ray:**
+  - 0: the ray passes.
+  - −16: the ray is outside the stop S16. Its values are right, but it is not light on the sensor.
+  - Any other class: **the ray is invalid, and all its values are NaN.** It misses the cornea or is outside its clear radius (4, −4, −5), is lost at surface k (k), or goes away from the lens after the eye (9). The number only helps to find the reason. CODE V can give another number for an invalid ray.
+  - The library of the first push still gives values up to the surface where the ray is lost.
 - **Errors:** the return value is `P2F_BAD_INPUT` for a null pointer, a wrong `struct_size` or an unknown spot. A pose without a complete spot gets `status = P2F_RAY_FAILURE` and NaN. There are no partial results.
 - **Threads:** the functions have no state and allocate no memory. Python threads can share the work, because ctypes releases the interpreter lock.
 - **Binding:** ctypes, as in the present tracker. It needs no compiler for Python and no new package. A second method for the same library has no advantage here.
@@ -106,7 +110,7 @@ The vignetting factors are not in C++. They are CODE V sampling settings, not a 
 2. **Crossing rule of the tracker.** `hit()` in `optics.cpp` takes the nearest positive distance. The lens path has negative distances. Do not use it here.
 3. **Compiler flags.** Use the default flags. Do not use `-ffast-math`: the code finds a lost ray by NaN. Bit equality between compilers is not a requirement.
 4. **Lens numbers.** `repr()` writes each double exactly, so `canon_lens.inc` has the same bits as the parsed model. The curvatures are 1/R as calculated by `parse_model`.
-5. **Far hits.** A ray that is almost parallel to a plane hits it many metres away. Such a position has few correct digits. The Python comparison uses only positions within 100 mm of the axis. **New, for P1:** it also leaves out a position if the ray is almost parallel to the vertex plane of the surface (cosine to the surface axis below 0.01). There the way to this plane is long, and both programs lose digits: 1.5e-2 nm in the P1 trial, with a limit of 1e-4 nm. This exception takes away 212 of 33,649 positions for P1 and 76 of 16,105 for P2. The test still compares the classes of all rays, and the limit does not change. A ray through the stop has a cosine of 0.15 or more, so no ray of the spot is near this case.
+5. **Far hits.** A ray that is almost parallel to a plane hits it many metres away, and the position has few correct digits. No ray of a spot is near this case: its cosine to each surface axis is 0.15 or more. So the test does not need an exception.
 6. **Memory order of point lists.** An array such as `np.array([x, y]).T` is stored column by column. In commit `a513ec0`, `aim()` and `trace()` of the Python binding read such an array in the wrong order and gave no error message. Commit `6b451c2` corrects this, and gate 7 has a check for it. `spots()`, the C++ code and the built libraries were always right. If somebody used `aim()` or `trace()` from `a513ec0` with such an array, the results are wrong: calculate them again.
 
 ### 23.5 Gates
@@ -116,19 +120,19 @@ The vignetting factors are not in C++. They are CODE V sampling settings, not a 
 | Gate | Test | Limit | Trial |
 |---|---|---|---|
 | 0 Tracker (on this PC, for each tracked library) | `p2_finite_contract` passes. A fresh build of the last commit and the tracked library give the same `linearize`, `predict` and `estimate` results at 1,000 poses with two eyes | same bits | same bits, Windows and Linux |
-| 1 Files | The reference files have the hashes in `SHA256SUMS`. The library, the model file, G1 and G2 name one model hash | equal | pass |
+| 1 Files | The reference files have the hashes in `SHA256SUMS`. The library, the model file, G1 and G2 name one model hash. New: the tested library and the files in `native\bin\` contain the SHA-256 of the present source files | equal | pass |
 | 2 Lens data | `canon_lens.inc` is the text made from the model file. The struct equals the parsed model. The glass indices equal the values that CODE V returned (G1) | same bits | pass |
-| 3 CODE V rays | All 64,882 rays: class; position at S4, S5, S6, S9, S16, S22 and direction at S22 | class equal, 1 nm (22.13) | 0 differences, 7.1e-7 nm |
+| 3 CODE V rays | All rays except the control rays, 64,874 for each spot: passed, outside the stop or invalid. Position at S4, S5, S6, S9, S16 and S22, slope at S9, direction at S22 | equal; 1 nm (22.13) | 0 differences, 7.1e-7 nm |
 | 4 CODE V pose table | 19 poses: chief ray, both centroids, RMS diameter; solid angle | 1 nm; 1e-6 | 2.3e-7 nm; 1.9e-7 |
-| 5 Python | 126 other poses. 33,498 rays of a wide grid with many lost rays. 3,721 rays with small apertures, for the order of the events | class equal, 1e-4 nm | 0 differences, 2.8e-6 nm |
+| 5 Python | 126 other poses: chief ray, centroids, RMS diameter, largest radius on the eye, launch, solid angle | 1e-4 nm; 1e-9 | 3.8e-7 nm; 2.0e-10 |
 | 6 Planted faults | Wrong roll sign, S9 = 25.37241481075184, one index + 1e-6, cornea conic 0: gate 3 must reject each one | rejected | rejected |
-| 7 Interface | Repeat and four threads. Range flag and errors. Wrong struct size, unknown spot. Point lists in both memory orders. Aimed rays hit their stop points | same bits; as in 23.2; 1e-10 mm | pass |
+| 7 Interface | Repeat and four threads. Range flag and errors. Wrong struct size, unknown spot. Point lists in both memory orders. An invalid ray gives only NaN. Aimed rays hit their stop points | same bits; as in 23.2; 1e-10 mm | pass |
 | 8a Clean clone, no build | Clone the commit into an empty folder. Run gates 1 to 7 with the tracked library only. This PC before the push, on Windows and in WSL. The other rig after the pull | PASS, and the printed path is in `native\bin\` | PASS, Windows and Ubuntu 24.04 |
 | 8b Clean clone, fresh build | In the same clone: build from source, run gates 1 to 7 with `--library` | PASS | PASS: Visual Studio 2022, GCC 13.3 and Clang 18.1 |
 
 - **State on the pushed files.** `a513ec0`: gates 0 to 8a PASS on this PC, as the coordinator reported. `6b451c2`: the planner ran gates 8a and 8b as a trial on a clean clone outside the project. Both PASS on Windows (Visual Studio 2022) and in WSL (GCC 13.3). The fresh Linux build has the same bytes as the file in Git. Gate 0 stays valid, because `6b451c2` does not change the libraries or the tracker. The official run of gate 8b is open (23.8).
-- **Basis of 1e-4 nm in gate 5.** Both programs use the same formulas, so only rounding remains. The trial gave at most 2.8e-6 nm. The limit is 10,000 times smaller than 1 nm.
-- **Faults in the code.** In the trial 13 faults were planted in the source: wrong side at S6 and at S4, vertex half without the conic, no vertex half, roll sign, last event instead of first event, lost ray hides an aperture event, wrong S7 return, light weight without cosine, radius instead of diameter, chief ray aimed at S9 only, range flag always 1, one ring missing. The test finds all 13. If somebody changes the test, repeat this check.
+- **Basis of 1e-4 nm in gate 5.** Both programs use the same formulas, so only rounding remains. The trial gave at most 3.8e-7 nm. The limit is 10,000 times smaller than 1 nm.
+- **Faults in the code.** In the trial 13 faults were planted in the source: wrong side at S6 and at S4, vertex half without the conic, no vertex half, roll sign, last event instead of first event, lost ray hides an aperture event, wrong S7 return, light weight without cosine, radius instead of diameter, chief ray aimed at S9 only, range flag always 1, one ring missing. The longer test of the first push finds all 13. The coordinator reported that the user wants no more tests of this kind.
 - **Gate 0** needs a one-time comparison script. It is a probe, so put it in `runs\`, not in `Script\` or `native\tests\`.
 - **Gate 0 and the runtime.** The static runtime takes `sin`, `cos` and `hypot` from the build tools, not from the Windows of the PC. So the last bits could change once. In the trial they did not: same bits at 1,000 poses. After this change the results no longer depend on the Windows version. If the final library gives other bits, stop and report.
 - **Old library in `native\bin\`.** Gates 1 to 4 find it. Trial with two planted files: the library of the last commit fails (no Canon functions). A library with another S9 but the same model hash fails gates 3 and 4. The test does not see an old tracker part, so the rule in 23.6 is necessary.
@@ -237,7 +241,7 @@ To use such a build, set `P2_FINITE_LIBRARY` to its path. Without this variable,
 | 8. Gate 8a: clean clone, no build | PASS on this PC for `a513ec0`. For `6b451c2` the trial passed (23.5) |
 | 9. Gate 8b: fresh build in the clone | **open.** For `6b451c2` the trial passed (23.5) |
 | 10. The other rig pulls and runs the test | open |
-| 11. P1 and the second push | open (24.8) |
+| 11. P1 and the second push | P1 passed in CODE V (24.5). The push is open (24.8) |
 
 - **Gate 8b** tests the build from source only. The built libraries in Git do not depend on it. Run it on the commit `6b451c2` now, or at the latest with the second push.
 - **Step 10 does not wait for P1.** The last line of the test on that rig must be `PASS`. This result decides if that rig may use its library. After the second push, that rig must pull and run the test again.
@@ -293,20 +297,25 @@ The exact reader, its colour rig and the Gaussian-fit code are not on this PC.
 
 ## 24. P1: check with CODE V, then C++
 
-**Status: plan, 2026-12-30. P1 has not run in CODE V.** The coordinator reported this user decision: validate P1 with CODE V on this PC, in the same way as P2. P2 is already in Git (23.8). P1 goes into a second commit and a second push. The leakage test stays deferred (23.9).
+**Status: version 3, 2026-12-30. P1 passed G0, G1 and G2 in CODE V at all 19 poses** (24.5; script `20add0e9...`, model `8d652d88...`). The planner read the gate files. The audit of the result is step 3 of 24.8. **Open:** this audit, the C++ part and the second push. The leakage test stays deferred (23.9).
+
+**New in version 3:**
+
+1. The result of the CODE V run (24.5).
+2. The coordinator reported this decision of the user: only the correctness of the forward model counts. A ray that is not light of the spot is invalid, and the C++ code gives NaN for it (23.2). So the control rays do not count for the verdict.
+3. The test of the library is shorter (23.5). The C++ part is a patch (24.8).
 
 In short:
 
 1. P1 uses the same model file, the same 19 poses, the same ray sets, the same gates and the same limits as P2 (Section 22). Only the data of 24.2 differ.
 2. A small script, `Script\canon_p1.py`, runs the three gates. It uses the code of `canon_p2.py`. That script and the P2 record do not change.
-3. After PASS, the C++ library gets a second lens block with the P1 data. The trace code `canon.cpp` does not change.
-4. Then both built libraries are made again, and the second push follows (24.8). If P1 meets a problem, the pushed P2 state does not change.
-
-**Trial.** The planner tested the script, G1 and G2 with a stand-in for CODE V, and the C++ part. All this was outside the project and without CODE V. "Trial" marks these results. A stand-in is not CODE V, so they do not validate P1.
+3. The C++ library gets a second lens block with the P1 data, and NaN for invalid rays. The spots do not change.
+4. Then both built libraries are made again, and the second push follows (24.8). The pushed P2 state stays valid.
 
 ### 24.1 Approval and limits
 
-- **Size.** The approval covers a run like the one of P2: G1 at the zero pose; G2 with the 19 poses of 22.3, the negative control and the last zero pose; zoom Z1, field F2. The ray table has 64,882 rays, as for P2. Do not run more than this.
+- **Size.** The approval covers a run like the one of P2: G1 at the zero pose; G2 with the 19 poses of 22.3, the negative control and the last zero pose; zoom Z1, field F2. The ray table of P2 has 64,882 rays.
+- The P1 run had 64,887 rays, because it has five more control rays at the zero pose. Poses, sets, gates and limits are those of P2.
 - **Model file.** The same file with the same hash `8d652d88...`. Nobody changes it.
 - **S9 = 24.21582086309779 mm, the saved value. This is the default. The user did not choose a value for P1.** S9 is not zoomed, and P1 and P2 share one camera. 24.9 gives the effect.
 - **Rules.** The session rules of 22.10 and the run rules of 22.12 apply. If a gate fails, stop and report. After G2, show the user the result.
@@ -336,23 +345,25 @@ The same for both: the camera (S8 to S22), the stop, the six glass indices, the 
 
 ### 24.3 What CODE V does in zoom Z1
 
+The answers were written before the run. The run confirmed all of them. No pose needed a start value for F2.
+
 | Question | Answer before the run | Basis | Test in the run |
 |---|---|---|---|
 | Medium at S4 to S6 | air, index 1 | File: S4 `REFL`, `GL1 S5 Z1 AIR`, no glass at S6; EYE1 at S4 only for Z2. Manual: a reflecting surface has the material of the surface before it | G1 reads `(IND S4 Z1 W1 ABS)` = 1 |
 | Crossing at S4 | the two rules of 22.4. No ray has a second allowed crossing | trace, all rays | class and position of every ray |
-| Crossing at S5 and S6 | the S4 point itself | Manual: for a dummy surface CODE V typically takes the crossing nearest to the vertex. The S4 point is at most 7.71 mm from the vertex, the other crossing at least 10.22 mm. The `SLI` list of the P2 run shows S5 `POS` and S6 `DEF`: both give the S4 point | G1, first block. At the zero pose every ray has two allowed crossings at S5 and S6 |
+| Crossing at S5 and S6 | the S4 point itself | Manual: for a dummy surface CODE V typically takes the crossing nearest to the vertex. The S4 point is at most 7.71 mm from the vertex, the other crossing at least 10.22 mm. The `SLI` list shows S5 `POS` and S6 `DEF`: both give the S4 point | G1, first block. At the zero pose every ray has two allowed crossings at S5 and S6 |
 | Aperture of S5 | it is active, but S4 has the same point and the same radius. So S4 counts first | Manual: a user-defined aperture on a dummy surface blocks rays | control rays 8001 and 8004 give −4 |
 | Field weight 0 | no effect on single rays, the chief-ray search, `SET VIG` and `RMSSPOT` | Manual: `WTF` acts on the options WAV, TOR, TOD, ALI and AUT | G1 sets the four factors to 0, and `SET VIG` must bring them back. `RMSSPOT` within 1 % |
 | `SET VIG` acts on Z1 only | `Y N` means zoom 1 yes, zoom 2 no | the P2 run with `N Y` | G1, and pose 6 of G2 |
 | Factors with the Z1 distances | the formula of 22.8 does not change. THI S4 and THI S5 are 0. L = 28.5171 mm at the zero pose, 28.1832 mm (pose 212) to 28.8575 mm (pose 201) | the trace gives the four P1 factors in the model file within 8.3e-11 | G2. At the other 18 poses this is a blind test of the formula |
 | Chief-ray search | it is not known which poses need a start value | P2 needed it at six poses | the script acts as in 22.8 and records `seeded` |
-| The other field of Z1 (F1, upper LED) | it has a chief ray and a complete bundle at all 19 poses. S4 radius at most 6.88 mm | trace | messages of `SET VIG` in the log (24.7) |
+| The other field of Z1 (F1, upper LED) | it has a chief ray and a complete bundle at all 19 poses. S4 radius at most 6.88 mm. `SET VIG` stops for the complete zoom if CODE V does not find one of its chief rays. So the script gives a start value for F1 before each `SET VIG`: `CRA W1 Z1 F1 0 0 x y`. The macro deletes it at its end | trace; P2 log: "Vignetting cannot be set for zoom position 2" at the six poses where the search failed | G0: the start values hit the centre of S16 within 1e-7 mm at all 19 poses. G1: `SET VIG` brings back the factors |
 
-**A wrong crossing at S5 or S6** does not change the ray, because these surfaces do nothing. S9 to S22 and the spot stay right. But x5, y5, x6 or y6 are wrong by millimetres. In the trial with this fault, G1 stops at its first block.
+**A wrong crossing at S5 or S6** does not change the ray, because these surfaces do nothing. Then only x5, y5, x6 or y6 are wrong.
 
 ### 24.4 Predicted values
 
-These values come from the Python trace. They were written before any P1 run in CODE V. Zero pose, chief ray, local mm:
+These values come from the Python trace. They were written before any P1 run in CODE V. **CODE V confirmed them:** at each of the 19 poses all rays agree with the trace within 3.0e-7 nm. Zero pose, chief ray, local mm:
 
 | Item | Value |
 |---|---|
@@ -385,101 +396,90 @@ Over the 19 poses:
 
 **Checks of this trace against data that already exist:** the four P1 factors in the model file (8.3e-11). The P1 chief ray that CODE V gave for S9 = 25.37241481075184, 0.858050106, 1.108524195 mm (3.1e-4 nm). The staged P1 rays of poses 1 to 50 (9.4e-12 mm).
 
-### 24.5 Control rays at the zero pose
+### 24.5 Result of the CODE V run
 
-CODE V has traced none of these rays before. So all codes are true predictions.
+G1 and G2 passed with 19 of 19 poses. The negative control was rejected, as it must be. The largest values over all poses:
 
-| Id | Launch tx, ty | Expected rt | Shows |
-|---|---|---|---|
-| 8001 | 0.22545148, 0.32130486 | −4 | S4 radius 7.005 mm is clipped |
-| 8002 | 0.22520035, 0.32130486 | +10 | S4 radius 6.995 mm is not clipped. The ray then misses S10 |
-| 8003 | −0.7443, 0.9213 | +4 | misses the cornea |
-| 8004 | −0.0503, 0.0193 | −4 | hit at z = 8.69 mm. Without the conic constant in rule 2 of 22.4 the code would be +4 |
-| 8005 | −0.0694, 0.01734 | +4 | both crossings are beyond the vertex half (z = 10.693 and 10.734 mm, limit 10.683 mm) |
-| 8006 | 0.0582, 0.3488 | +10 | reaches the camera, but misses S10 |
-| 8007 | −0.1503, 0.2828 | +15 | is lost at S15, behind five lens surfaces |
-| 8008 | 0.2192, 0.3008 | +11 | is lost at S11 |
+| Item | Value | Limit |
+|---|---|---|
+| Class of the rays | 0 of 64,887 differ | 0 |
+| Position and slope against the trace | 3.0e-7 nm | 1 nm |
+| Position against the staged rays (7 poses) | 8.7e-6 nm | 1 nm |
+| `SET VIG`: factors; half-widths | 1.0e-10; 1.4e-10 | 1e-6 |
+| `RMSSPOT` against set Q | 0.20 % | 1 % |
+| Convergence of the centroid; of the RMS diameter | 2.8e-5 px; 0.038 % | 0.001 px; 0.2 % |
+
+**P1 baseline (zero pose, CODE V):** chief ray 0.849187975497, 1.097118914583 mm. Centroid 0.849230597455, 1.097316237631 mm. RMS diameter 20.37811 µm.
+
+**Control rays.** The script has 13 rays at the zero pose that are not light of the spot (ids 8001 to 8013): they miss the cornea, are outside its clear radius, are lost in the lens, or go away from it. **They do not count for the verdict.** If only control rays fail in a run, P1 still counts as validated, and the report gets a note.
+
+- Attempt 1 of G1 stopped because of two of them (8008 and 8005). The trace was wrong only for a ray that goes away from the lens (22.4).
+- In the final run, all 13 rays have the predicted class.
 
 ### 24.6 Script and gates
 
-**Decision: a new small script, `Script\canon_p1.py` (221 lines), that uses `canon_p2.py` without a change.** A `--spot` option would change the hash of `canon_p2.py`, and the P2 gates refer to this hash.
+**Decision: a small script, `Script\canon_p1.py` (313 lines), that uses `canon_p2.py` without a change.** A `--spot` option would change the hash of `canon_p2.py`, and the P2 gates refer to this hash.
 
 - The script loads its own copy of the module `canon_p2.py`. It stops if this file does not have the hash `9b196637...`.
-- It replaces 19 names in this copy: the P1 data, the output folder, the self-test and thin wrappers. The trace, the ray sets, the macros, the checks and the session rules are the tested P2 code.
+- `load()` makes this copy. In the trace of the copy it replaces one expression, the side of the crossing at S10 to S21, for rays that go away from the lens (22.4). The file does not change.
+- Then it replaces 21 names in this copy: the P1 data, the output folder, the self-test, the start value for F1, the checks of the control rays and thin wrappers. The rest of the trace, the ray sets, the macros, the other checks and the session rules are the tested P2 code.
 - In `canon_p2.py` the tested LED has the name F1 and its zoom has the name Z2. So the script exchanges F1 with F2 and Z1 with Z2 in every text for CODE V.
 - **The reuse is not completely clean**, because it replaces names in a loaded module. The alternative is a copy of 1,585 lines. Then each later correction is necessary twice. To make the audit easy, the self-test writes the three real macro texts to `runs\canon_p1\selftest\`.
 
 **Commands and files** are those of 22.12: `selftest` (G0), `zero` (G1), `validate --user-approved` (G2). All output goes to `runs\canon_p1\`. The tables have the prefix `p1_`.
 
-**Gates.** G1 and G2 of 22.13 with the same limits. The baseline is 24.4, the control rays are those of 24.5, and the negative control must again be rejected. G0 has its own list: values of 24.2 in the model file; hashes of the staged files; the three comparisons at the end of 24.4; the values of 24.4; four wrong pose mappings; the control rays; the scan of 306 poses; refused macro lines.
+**Gates.** G1 and G2 of 22.13 with the same limits. The baseline is 24.4, and the negative control must again be rejected. G0 has its own list: values of 24.2 in the model file; hashes of the staged files; the three comparisons at the end of 24.4; the values of 24.4; four wrong pose mappings; the control rays; the start values for F1; the largest direction z at S9 (at most −0.99 without the control rays); the scan of 306 poses; refused macro lines.
 
-**Trial.** G0 passes. G1 and G2 pass with the stand-in at all 19 poses. The stand-in is a separate program with its own file reader, its own crossing code and its own formula for L. It accepts only the P1 names. Planted faults, all found:
-
-- in G1: wrong crossing at S5 or S6, glass at S4, `RMSSPOT` = −1, `SET VIG` without effect;
-- in G2: `SET VIG` that also changes Z2.
-
-The tested script has the sha256 `672d372ead1c12a996e35e31344490d070ac5d5a631712ec4fdd4f8f2da1a8c9`. If the audit changes the script, this value changes.
+The validated script has the sha256 `20add0e936c2ec0c3e06ac798ab7f6de2056ea64385c7dd9c0090b34e75057aa`. Do not change it. It is the record of the P1 run.
 
 ### 24.7 If a gate fails
 
-The table of 22.13 applies. P1 has these cases in addition:
+The gates passed. For a later run, the table of 22.13 applies, with these cases in addition:
 
 | Failure | Meaning and action |
 |---|---|
 | Only x5, y5, x6 or y6 differ, by millimetres. S4 and S9 to S22 agree | CODE V took the other crossing at a dummy surface. The path to the camera is right. Stop and report. A comparison without S5 and S6 needs a new version of this section |
 | `(IND S4 Z1 W1 ABS)` is not 1 | CODE V uses another medium at the mirror. Stop and report |
-| The log says "Vignetting cannot be set for zoom position 1", but R1 of F2 in Z1 is right | `SET VIG` stops for the complete zoom position if one reference ray fails. Then the other field (F1) is the first suspect. The explicit rays stay valid, but the gate fails. Report. A start value for F1 in Z1 needs a change of the script |
-| `RMSSPOT` gives −1 or −2 | As in 22.13. Field weight 0 is then the first suspect |
+| The log says "Vignetting cannot be set for zoom position 1", but R1 of F2 in Z1 is right | `SET VIG` stops for the complete zoom position if one reference ray fails. F1 has a start value now (24.3). So look first at the reply to `CRA W1 Z1 F1` in the log. The explicit rays stay valid, but the gate fails. Report |
+| Only control rays fail | A note in the report. P1 still counts as validated (24.5) |
 
 ### 24.8 C++, Git and order of work
 
-**C++ part, after G2 = PASS**
+**C++ part.** Two patches on the commit `c33754e`, in this order:
+
+1. `p1_merged.diff` of the review, sha256 `88151889b3e5de089222f032e08528b479ccdfa2c8a06082ef4f923d8fa10c9d`.
+2. `invalid_rays_on_p1_merged.diff`, sha256 `fd77811bdfcf7bd09d9c80748c311f42aa0a5e0cea945f8c8f16f19d366af787`.
 
 | File | Change |
 |---|---|
-| `native\src\canon.cpp` | **none.** For P1, S4 has index 1 on both sides and does nothing, S5 is the mirror, and S6 is a dummy. All three are at one place, so the rays, the points and the classes are the same as in 24.2 |
-| `native\src\canon_lens.inc` | generated again with `--write-lens`: a second block. The P2 block does not change |
-| `native\tests\check_canon.py` | P1 in `SPOTS`, the P1 reader, and the exception of 23.4, item 5 (below) |
-| `native\include\p2_canon.h` | comments only: 1 = P1, 2 = P2; both spots are checked |
-| `Script\canon_native.py` | help text only. `CanonModel(1)` and `grid --spot 1` already work when the library has the P1 block. `CanonModel()` stays P2, because the pushed examples use it |
-| `codev_finite_pupil\reference\` | `p1_rays.csv.gz`, `p1_poses.csv`, `p1_vig.csv`, `p1_compare.csv`, `p1_G1.json`, `p1_G2.json`, and six more lines in `SHA256SUMS` |
+| `native\src\canon.cpp` | an invalid ray gets only NaN (23.2). No other crossing rule. `p2f_source_sha256()` gives the stamp of the source |
+| `native\src\canon_lens.inc` | not in the patches. Generated again with `--write-lens`: a second block. The P2 block does not change |
+| `native\CMakeLists.txt` | the SHA-256 of all source files goes into the library. **So every later change of a source file needs new libraries** |
+| `native\tests\check_canon.py` | both spots, with the gates of 23.5. Removed: the control rays in gate 3, the wide launch grid, and the order of the aperture events |
+| `native\include\p2_canon.h` | the meaning of the class; both spots; the signs of the camera tilt; the new function |
+| `Script\canon_native.py` | help text only. `CanonModel()` stays P2, because the pushed examples use it |
+| `codev_finite_pupil\reference\` | not in the patches: `p1_rays.csv.gz`, `p1_poses.csv`, `p1_vig.csv`, `p1_compare.csv`, `p1_G1.json`, `p1_G2.json`, and six more lines in `SHA256SUMS` |
 | `.gitattributes` | one more line: `Script/canon_p1.py -text` |
 
-The code changes in `check_canon.py`:
-
-```python
-SPOTS = {1: ("p1", "zoom Z1, field F2"), 2: ("p2", "zoom Z2, field F1")}
-
-# in parsed(), in place of "import canon_p2 as c"
-    import canon_p1
-    import canon_p2
-    c = {1: canon_p1.c, 2: canon_p2}[spot]
-
-# in check_python(), after the line that counts "missing"
-                good &= np.abs(tr.dir[s][:, 2]) > 0.01  # a ray almost parallel to the vertex plane also has fewer digits
-```
-
-- **Size in Git:** about 21.5 MB for the two references, and 0.33 MB for the two built libraries. The first push already has 10.7 MB of this. Git keeps the old libraries in its history, 0.33 MB for each version.
+- **Size in Git:** about 19.6 MB for the two references, and 0.33 MB for the two built libraries. The first push already has 10.7 MB of this. Git keeps the old libraries in its history, 0.33 MB for each version.
 - In the output of `p2f_canon_trace` the P1 direction at S4 is the one before the reflection. The direction at S5 is the one after it.
-- **Trial** on commit `6b451c2` with these changes. Rays of the stand-in replaced the P1 reference, which does not exist yet. Both spots pass gates 1 to 7 on Windows and on Linux. P1: 64,882 rays, 0 class differences, at most 7.1e-7 nm; pose table at most 1.6e-7 nm; Python at most 4.3e-6 nm. Tracker: 1,000 poses, same bits (Windows). P2: 2,626 poses, same bits as the pushed libraries, on Windows and on Linux.
+- **Trial** on Windows with both patches: the test passes. P2: 64,874 CODE V rays, 0 differences in the class, at most 7.1e-7 nm. The 2,626 poses of the P2 grid give the same bits as the pushed library. The P1 part ran only with rays of a stand-in for CODE V, so step 7 must run it with the official files.
 
 **Order**
 
-1. Add `Script\canon_p1.py`. Audit it against this section.
-2. Run G0. Audit the three macro texts in `runs\canon_p1\selftest\`.
-3. Run G1 and check the result. Then run G2 and audit the result: classes, positions, poses with `seeded = 1`, and the ray table against the raw files.
+1. Done: `Script\canon_p1.py`, with its audit.
+2. Done: G0, G1 and G2.
+3. Audit the result: classes, positions, and the ray table against the raw files.
 4. Show the user the P1 result.
-5. Make and audit the corrections of the C++ review, if there are any. So the libraries are made only once more. A correction that changes a result does not wait for P1.
-6. Copy the P1 reference and make the changes of the table above. **The six files come only from the official CODE V run of steps 2 and 3, in `runs\canon_p1\`. Never use files of a rehearsal:** they have the same names, the same hashes inside and also say PASS, and `check_canon.py` accepts them. Make the six new lines of `SHA256SUMS` from the official files. Run `check_canon.py --write-lens` before the build.
-7. Make both libraries again with the four steps of 23.7. Gate 0 gets one more part: `CanonModel(2).spots` must give the same bits as the pushed library at the 2,626 poses of the default grid. If a correction of step 5 changes the calculation, this part can fail. Then gates 3 to 5 decide, and the report must give the reason. **If the review adds a test that each file in `native\bin\` was built from the present source:** build both libraries first, then copy both, then test on both systems. Before the copy, this one test must fail for the two old files. All other tests must pass. After the copy, all tests must pass.
+5. Apply the two patches and audit them.
+6. Copy the P1 reference and make the changes of the table above. **The six files come only from the official CODE V run of step 2, in `runs\canon_p1\`. Never use files of a rehearsal:** they have the same names, the same hashes inside and also say PASS, and `check_canon.py` accepts them. Make the six new lines of `SHA256SUMS` from the official files. Run `check_canon.py --write-lens` before the build.
+7. Make both libraries again with the four steps of 23.7. Gate 0 gets one more part: `CanonModel(2).spots` must give the same bits as the pushed library at the 2,626 poses of the default grid. Build both libraries first, then copy both, then test on both systems. Before the copy, the stamp test fails for the two old files. After the copy, all tests must pass.
 8. Write the texts below.
 9. Make the second commit on the branch `codev-finite-pupil`, with the listed files only.
 10. Run gate 8a and then gate 8b in a clean clone of this commit. This also closes the open gate 8b of 23.8.
 11. Push. The other rig pulls and runs the test again.
 
-If a P1 gate fails, stop and report. The corrections of step 5 and gate 8b then go on without P1.
-
-**In the second commit:** `Script\canon_p1.py`, the six P1 files and `SHA256SUMS` in `codev_finite_pupil\reference\`, `native\src\canon_lens.inc`, `native\include\p2_canon.h`, `native\tests\check_canon.py`, `Script\canon_native.py`, `.gitattributes`, both files in `native\bin\`, the files of the corrections, and the texts: `CURRENT_PLAN.md`, `Record.md`, `Manifest.md`, `native\README.md`, `codev_finite_pupil\HANDOFF.md`.
+**In the second commit:** `Script\canon_p1.py`, the six P1 files and `SHA256SUMS` in `codev_finite_pupil\reference\`, `native\src\canon.cpp`, `native\src\canon_lens.inc`, `native\include\p2_canon.h`, `native\CMakeLists.txt`, `native\tests\check_canon.py`, `Script\canon_native.py`, `.gitattributes`, both files in `native\bin\`, and the texts: `CURRENT_PLAN.md`, `Record.md`, `Manifest.md`, `native\README.md`, `codev_finite_pupil\HANDOFF.md`.
 
 **Texts for P1**
 
@@ -487,8 +487,8 @@ If a P1 gate fails, stop and report. The corrections of step 5 and gate 8b then 
 |---|---|
 | `HANDOFF.md`, section 1 | The status of P1 and of the C++ review. The leakage test can start |
 | `HANDOFF.md`, section 1a | Example with `CanonModel(1)` for P1 and `CanonModel(2)` for P2. Validity: P1 and P2 |
-| `HANDOFF.md`, section 1b | S9 for P1 (D6). P1 at A = 0 and X = 0: chief ray 0.849187975, 1.097118915 mm, RMS diameter 20.38 µm, if CODE V confirms them. The old value 0.858050106, 1.108524195 mm belongs to S9 = 25.37241481075184. Risk 1 of 24.9 |
-| `native\README.md`, "Canon lens trace" | "traces P1 and P2"; the number of CODE V rays; the example; validity |
+| `HANDOFF.md`, section 1b | S9 for P1 (D6). P1 at A = 0 and X = 0: chief ray 0.849187975, 1.097118915 mm, RMS diameter 20.38 µm. The old value 0.858050106, 1.108524195 mm belongs to S9 = 25.37241481075184. Risk 1 of 24.9 |
+| `native\README.md`, "Canon lens trace" | "traces P1 and P2"; the number of CODE V rays; the example; validity; an invalid ray gives NaN (23.2) |
 | `Manifest.md` | P1 and P2 in the project map. One line for `Script\canon_p1.py`: a validation record, do not change it |
 | `Record.md` | One entry: P1 result, table of the 19 poses, limits, state of the C++ part |
 
@@ -499,12 +499,12 @@ If a P1 gate fails, stop and report. The corrections of step 5 and gate 8b then 
 | D6 | S9 for P1 | 24.21582086309779 mm, as saved. It is near the best focus of P2. At the zero pose the P1 spot then has an RMS diameter of 20.4 µm. The best focus of P1 is near S9 = 25.14 mm (9.7 µm). P1 and P2 share the camera, so another S9 needs a new model file and new CODE V runs for both spots |
 | D7 | Spot of `CanonModel()` without a number | P2, as in the pushed examples. The alternative is a required number. It prevents a wrong spot by mistake, but it breaks the pushed examples |
 
-If the user wants another S9, the best time is before step 3 of 24.8. After it, both spots need new runs.
+If the user wants another S9, both spots need new runs.
 
 **Open risks:**
 
 1. **P1 uses the cornea far from its apex.** At A = +12.5 deg the rays hit S4 about 4.9 to 5.3 mm from the axis, and at +25 deg about 6.5 to 6.8 mm. The staged plan uses 4.10 mm as the clear radius of the eye, and 4.50 mm as a second case. So from +12.5 deg on, the P1 result is a result of the model only. It is not known if the real eye has this surface there.
-2. At pose 212 the margin to the 7.0 mm aperture is only 0.16 mm. In the trial no ray is clipped at the 2,626 poses of the range. A little outside the range, S4 clips the bundle.
+2. At pose 212 the margin to the 7.0 mm aperture is only 0.16 mm. In the trace no ray is clipped at the 2,626 poses of the range. A little outside the range, S4 clips the bundle.
 3. The limits of 22.15 apply to P1 too. The check says nothing about the real lens data.
 
 ## 22. Check of the P2 forward model with CODE V, full Canon lens (XIMEA)
@@ -516,6 +516,7 @@ Changes in revision 7:
 1. The result of the second run of G2 (22.13, 22.14).
 2. The rule for the distance L now has its exact source in the manual. No term is inferred (22.8).
 3. This stage is complete. Section 23 is the C++ part, and Section 24 is P1 (22.16).
+4. Addition after the P1 run: rays that are not light of the spot are invalid (22.4). No P2 result changes.
 
 In short:
 
@@ -686,6 +687,10 @@ refract: turn n so that q = d·n > 0; m = n1/n2; d' = m·d + (sqrt(1 - m²(1 - q
 
 A ray without a hit at surface k gets the class +k, and all its later coordinates are NaN. The planes S9, S16 and S22 have no such rule. The path from S9 to S10 is negative by design, because S9 is only a reference plane. The step to z = 0 only keeps the digits. It does not select the crossing.
 
+**Invalid rays.** The coordinator reported this decision of the user: only the correctness of the forward model counts. A ray is invalid if it misses the cornea, is outside its clear radius, is lost at a surface, or goes away from the lens after the eye (direction z ≥ 0 at S9). Its path does not matter.
+
+**A ray that goes away from the lens** is no light, but CODE V continues it. At S10 to S21 CODE V then takes the crossing nearest to the vertex. For light that goes to the lens, this is the crossing of rule 1. `canon_p1.py` has this addition for its control rays, `canon_p2.py` has not. No ray of the P2 run is of this kind, so no P2 result depends on it. Source: CODE V lists the side `DEF` for S10 to S21 (P1 run). For dummy surfaces, the manual says that the ray trace "will typically choose the one that is closest to the surface vertex" (Lens System Setup manual, PDF page 202). That this is also true at the lens is an inference. The P1 control rays support it: all have the predicted class (24.5).
+
 These rules were written when the codes of control rays 8004 and 8005 were known. Rays 8006, 8007 and 8008 were then predicted, and CODE V returned the predicted codes in G1 (22.7).
 
 **Two allowed crossings near ±25°.** At large angles a line can cross S4 or S6 twice on the vertex half:
@@ -710,8 +715,7 @@ What this means here:
   - S4: all 2,863 rays of pose 201 had the predicted class. With the wrong side each of them gives −4.
 - Ray 8005 does not prove the side of S6. One reading of the CODE V rules gives +6 with either side (22.13).
 - A wrong side gives another class to every ray of the bundle that it changes. So it cannot give a wrong pass (22.13).
-- **The list of `SLI S4..6 ALL`.** After each block of explicit rays the script sends this read-only command. The reply was always the same: S4 `NEG`, S5 `POS`, S6 `DEF`, all as defaults. The list does not describe Z2, because in Z2 the light reaches S5 from the −z side. So the side of S5 is `NEG` there (d·n from −0.96 to −0.91 for all rays). `POS` fits Z1, where S4 is the mirror. That the list shows Z1 is an inference: the list names no zoom, and S5 is a dummy in Z1 too, but the list does not call it `DEF`.
-- So `DEF` gives no information about S6 in Z2, where S6 is not a dummy. Also with the rule for `DEF` the crossing would be right: at the 17,044 rays the right crossing is at most 4.5 mm from the vertex, and the other one is at least 12 mm from it. No check uses the list.
+- **What CODE V lists.** The P1 run asked for the side in each zoom. In Z2 it is `POS` for S5 and `DEF` for S6, as defaults. S5 has only one allowed crossing, so CODE V takes it. How CODE V chooses at S6 is not known (Q15): the nearest crossing does not explain control ray 8005. At the 17,044 rays the right crossing is also the nearest one: it is at most 4.5 mm from the vertex, and the other one is at least 12 mm from it. No check uses the list.
 
 **Indices.** The trace uses the six indices of 22.2. CODE V returned the same values for `(IND Sk Z2 W1 ABS)` in all five G1 attempts. No number was fitted to them, and these tests support them:
 

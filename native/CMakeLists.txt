@@ -4,7 +4,17 @@ include(GNUInstallDirs)
 add_library(p2_finite SHARED src/optics.cpp src/tracker.cpp src/canon.cpp)
 add_library(P2Finite::p2_finite ALIAS p2_finite)
 target_compile_features(p2_finite PUBLIC cxx_std_17)
-target_compile_definitions(p2_finite PRIVATE P2F_BUILD)
+# The library contains the SHA-256 of its source. check_canon.py compares it with the files.
+file(GLOB sources CONFIGURE_DEPENDS CMakeLists.txt include/*.h include/*.hpp src/*.hpp src/*.cpp src/*.inc)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sources})
+set(all "")
+foreach(name IN LISTS sources)
+    file(READ "${name}" text)
+    string(APPEND all "${text}")
+endforeach()
+string(REPLACE "\r" "" all "${all}")
+string(SHA256 source_sha256 "${all}")
+target_compile_definitions(p2_finite PRIVATE P2F_BUILD P2F_SOURCE_SHA256="${source_sha256}")
 target_include_directories(p2_finite PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)

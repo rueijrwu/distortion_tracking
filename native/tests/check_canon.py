@@ -3,10 +3,11 @@
     python native/tests/check_canon.py [--library PATH] [--codev-only]
 
 1 Files     The reference files and the model file have the recorded hashes. The library names the same model.
-2 Lens      The built-in lens equals the model file bit for bit (parsed by Script/canon_p2.py).
-3 Rays      Every stored CODE V ray: same class, and position within 1 nm wherever CODE V has a value.
+2 Lens      The built-in lens equals the model file bit for bit (parsed by Script/canon_p1.py and canon_p2.py).
+3 Rays      Every stored CODE V ray except the control rays: passed, outside the stop or invalid as in CODE V, and
+            position within 1 nm.
 4 Spots     The CODE V pose table: chief ray, centroids and RMS diameter within 1 nm.
-5 Python    Other poses and rays against Script/canon_p2.py, which finds the chief ray in small steps.
+5 Python    Other poses against the Python trace, which finds the chief ray in small steps.
 6 Faults    Four wrong lens numbers must fail check 3.
 7 Interface Range flag, errors, repeatability, threads. Speed is only printed.
 
@@ -31,7 +32,7 @@ sys.path.insert(0, str(ROOT / "Script"))
 MODEL = ROOT / "codev_finite_pupil" / "p2_canon_model.seq"
 REFERENCE = ROOT / "codev_finite_pupil" / "reference"
 LENS_FILE = ROOT / "native" / "src" / "canon_lens.inc"
-SPOTS = {2: ("p2", "zoom Z2, field F1")}
+SPOTS = {1: ("p1", "zoom Z1, field F2"), 2: ("p2", "zoom Z2, field F1")}
 NM = 1e6            # nm per mm
 CODEV_NM = 1.0      # limit against CODE V
 PYTHON_NM = 1e-4    # limit against Python
@@ -51,13 +52,16 @@ def sha(path):
 # ---------------------------------------------------------------- the lens data and their one source
 def parsed(spot):
     """The parsed model file as the values of the C struct, in the order of the struct."""
-    import canon_p2 as c
+    if spot == 1:
+        from canon_p1 import c
+    else:
+        import canon_p2 as c
     data = MODEL.read_bytes()
     if hashlib.sha256(data).hexdigest() != c.MODEL_SHA256:
         raise SystemExit("The model file does not have the approved hash.")
     m = c.parse_model(data.decode("ascii"))
     if c.check_model_table(m):
-        raise SystemExit("The model file differs from the table of Section 22.")
+        raise SystemExit("The model file differs from the tables of Sections 22 and 24.")
     index = np.ones(23)
     index[[4, 5]] = m.n_eye
     for k in c.GLASS_SURF:
@@ -91,32 +95,26 @@ def reference(name):
     with open(REFERENCE / f"{name}_poses.csv", newline="") as f:
         poses = {int(r["pose"]): r for r in csv.DictReader(f)}
     col = {n: table[:, i] for i, n in enumerate(head)}
-    number = {n: col[n].astype(float) for n in ("tx", "ty", "l22", "m22", *(f"{a}{k}" for k in (4, 5, 6, 9, 16, 22) for a in "xy"))}
-    pose = col["pose"].astype(int)
-    return poses, {p: ({n: v[pose == p] for n, v in number.items()}, col["class"][pose == p]) for p in np.unique(pose)}
-
-
-def class_name(k):
-    return {0: "PASS", -16: "STOP", -4: "CORNEA", -5: "CORNEA"}.get(int(k), f"FAIL {k}" if k > 0 else "OTHER")
+    number = {n: col[n].astype(float) for n in ("tx", "ty", "sx", "sy", "l22", "m22", *(f"{a}{k}" for k in (4, 5, 6, 9, 16, 22) for a in "xy"))}
+    pose = np.where(col["set_id"] == "K", -1, col["pose"].astype(int))  # K: control rays, no light of the spot
+    return poses, {p: ({n: v[pose == p] for n, v in number.items()}, col["class"][pose == p]) for p in poses}
 
 
 def compare_rays(model, poses, rays, surfaces):
-    """Number of rays, class differences, lost values, largest error (nm). CODE V has no position (999) for a ray
-    with a ray error: only its class counts."""
-    n = kinds = lost = 0
+    """Number of rays, class differences, largest error (nm)."""
+    n = kinds = 0
     worst = 0.0
     for p, (v, names) in rays.items():
         state, k = model.trace(float(poses[p]["A_deg"]), float(poses[p]["X_mm"]), np.column_stack([v["tx"], v["ty"]]), True)
         n += len(k)
-        kinds += int((np.array([class_name(i) for i in k]) != names).sum())
+        kinds += int((np.select([k == 0, k == -16], ["PASS", "STOP"], "invalid") != names).sum())
         pairs = [(state[:, surfaces.index(s), i], v[f"{a}{s}"]) for s in (4, 5, 6, 9, 16, 22) for i, a in enumerate("xy")]
         pairs += [(state[:, surfaces.index(22), 3 + i], v[a]) for i, a in enumerate(("l22", "m22"))]
+        nine = state[:, surfaces.index(9), 3:]
+        pairs += [(nine[:, i] / nine[:, 2], v[a]) for i, a in enumerate(("sx", "sy"))]
         for ours, codev in pairs:
-            have = codev != 999
-            lost += int((have & ~np.isfinite(ours)).sum())
-            both = have & np.isfinite(ours)
-            worst = max(worst, np.abs(ours[both] - codev[both]).max(initial=0) * NM)
-    return n, kinds, lost, worst
+            worst = max(worst, np.nanmax(np.abs(ours - codev), initial=0) * NM)
+    return n, kinds, worst
 
 
 def check_spot(spot, args):
@@ -137,9 +135,9 @@ def check_spot(spot, args):
         check("2 the glass indices are the values read from CODE V",
               all(model.lens.index[int(k)] == float(v) for k, v in gates[0]["indices"].items()))
 
-    n, kinds, lost, worst = compare_rays(model, poses, rays, SURFACES)
-    check("3 CODE V rays", n > 60000 and kinds == lost == 0 and worst <= CODEV_NM,
-          f"{n} rays, {kinds} class differences, {lost} lost values, largest {worst:.1e} nm")
+    n, kinds, worst = compare_rays(model, poses, rays, SURFACES)
+    check("3 CODE V rays", n > 60000 and kinds == 0 and worst <= CODEV_NM,
+          f"{n} rays, {kinds} class differences, largest {worst:.1e} nm")
 
     pose = np.array([(float(r["A_deg"]), float(r["X_mm"])) for r in poses.values()])
     r = model.spots(pose[:, 0], pose[:, 1], allow_unvalidated=True)
@@ -163,15 +161,15 @@ def check_spot(spot, args):
                           ("conic of the cornea = 0", lambda q: q.conic.__setitem__(slice(None), [0] * 23))):
         wrong = CanonModel(spot, args.library)
         change(wrong.lens)
-        _, kinds, lost, worst = compare_rays(wrong, poses, rays, SURFACES)
-        check("6 fault is found: " + label, kinds + lost > 0 or worst > CODEV_NM, f"{kinds} classes, largest {worst:.1e} nm")
+        _, kinds, worst = compare_rays(wrong, poses, rays, SURFACES)
+        check("6 fault is found: " + label, kinds > 0 or worst > CODEV_NM, f"{kinds} classes, largest {worst:.1e} nm")
 
     check_interface(model, CanonModel(spot, args.library), ratio)
 
 
 def check_python(model, c, m):
-    """Spots at 126 poses and a wide launch grid at 9 poses. The Python chief ray uses its own small steps."""
-    worst, solid, seconds = np.zeros(4), 0.0, 0.0
+    """Spots at 126 poses. The Python chief ray uses its own small steps."""
+    worst, solid, seconds = np.zeros(6), 0.0, 0.0
     uv, w = c.ring_set(6, 16)
     grid = [(a, x) for a in np.arange(-25, 25.1, 2.5) for x in np.arange(-1.5, 1.01, 0.5)]
     for a, x in grid:
@@ -185,49 +183,18 @@ def check_python(model, c, m):
         xy = tr.pos[22][:, :2]
         centre, width = c.moments(xy[1:], w)
         flux, _ = c.moments(xy[1:], light)
-        r = model.spots(a, x, allow_unvalidated=True)
+        r, (aimed, weight) = model.spots(a, x, allow_unvalidated=True), model.aim(a, x, uv * c.R_STOP, True)
+        eye = [np.hypot(*tr.pos[k][1:, :2].T).max() for k in (4, 5, 6)]
         worst = np.maximum(worst, [np.abs(r["chief_mm"] - xy[0]).max() * NM, np.abs(r["centroid_mm"] - centre).max() * NM,
-                                   np.abs(r["flux_centroid_mm"] - flux).max() * NM, abs(r["rms_diameter_mm"] * 1e3 - width) * 1e3])
-        solid = max(solid, abs(r["solid_angle_sr"] / (np.pi * c.R_STOP ** 2 * light.sum()) - 1))
+                                   np.abs(r["flux_centroid_mm"] - flux).max() * NM, abs(r["rms_diameter_mm"] * 1e3 - width) * 1e3,
+                                   np.abs(r["eye_radius_mm"] - eye).max() * NM, max(np.abs(r["launch"] - t0).max(), np.abs(aimed - t).max()) * NM])
+        solid = max(solid, abs(r["solid_angle_sr"] / (np.pi * c.R_STOP ** 2 * light.sum()) - 1), np.abs(weight / (light / w) - 1).max())
         if tr.rt.any():
             worst[:] = np.inf
     check("5 Python, spots at other poses", worst.max() <= PYTHON_NM and solid <= 1e-9,
-          f"{len(grid)} poses, chief {worst[0]:.1e}, centroid {worst[1]:.1e}, flux {worst[2]:.1e}, RMS {worst[3]:.1e} nm, "
+          f"{len(grid)} poses, chief {worst[0]:.1e}, centroid {worst[1]:.1e}, flux {worst[2]:.1e}, RMS {worst[3]:.1e}, eye radius {worst[4]:.1e} nm, launch {worst[5]:.1e} (1e-6), "
           f"solid angle {solid:.1e}")
 
-    side = np.linspace(-0.45, 0.45, 61)
-    offset = np.column_stack([g.ravel() for g in np.meshgrid(side, side)])
-    n = kinds = missing = 0
-    largest, seen = 0.0, set()
-    for a in (-25, 0, 25):
-        for x in (-1.5, 0, 1):
-            launch = np.vstack([c.chief_ray(m, a, x) + 0.003 + offset, [[-0.075, -0.083]]])
-            tr, (state, k) = c.trace(m, c.pose_s3(a, x), launch), model.trace(a, x, launch)
-            n, kinds, seen = n + len(k), kinds + int((k != tr.rt).sum()), seen | set(k.tolist())
-            for i, s in enumerate(tr.pos):
-                good = np.isfinite(tr.dir[s]).all(1) & np.isfinite(tr.pos[s]).all(1)
-                missing += int((good != np.isfinite(state[:, i]).all(1)).sum())
-                good &= np.isfinite(state[:, i]).all(1) & (np.abs(tr.pos[s]).max(1) < 100)  # mm; a far hit has fewer digits
-                largest = max(largest, np.abs(state[good, i, :3] - tr.pos[s][good]).max(initial=0) * NM)
-    check("5 Python, wide launch grid", kinds == missing == 0 and largest <= PYTHON_NM,
-          f"{n} rays, {kinds} class differences, {missing} differences in lost rays, largest {largest:.1e} nm, classes {sorted(seen)}")
-
-    # Apertures with an edge near the chief ray, so that many rays are outside of two or three. The first one counts.
-    t0 = c.chief_ray(m, 0, 0)
-    near = c.trace(m, c.pose_s3(0, 0), t0).pos
-    small = {4: float(np.hypot(*near[4][0, :2])) + 0.05, 5: float(np.hypot(*near[5][0, :2])) + 0.02, 16: 1.0}
-    keep, m.cir = m.cir, small
-    built_in = list(model.lens.clear_radius_mm)
-    for k, v in small.items():
-        model.lens.clear_radius_mm[k] = v
-    side = np.linspace(-0.03, 0.03, 61)
-    launch = t0 + np.column_stack([g.ravel() for g in np.meshgrid(side, side)])
-    ours, theirs = model.trace(0, 0, launch, allow_unvalidated=True)[1], c.trace(m, c.pose_s3(0, 0), launch).rt
-    m.cir = keep
-    model.lens.clear_radius_mm[:] = built_in
-    check("5 Python, order of the aperture events", np.array_equal(ours, theirs) and {-4, -5, -16, 0} <= set(ours.tolist()),
-          f"{(ours != theirs).sum()} differences, rays per class "
-          + ", ".join(f"{k}: {(ours == k).sum()}" for k in sorted(set(ours.tolist()))))
     return f"Python {seconds / len(grid) * 1e3:.0f} ms, "
 
 
@@ -248,19 +215,30 @@ def check_interface(model, changed, ratio):
         except kind:
             return True
         return False
-    changed.lens.thickness_mm[9] += 1e-9
-    outside = model.spots([25.5, 0, 0], [0, 1.1, -1.6], allow_unvalidated=True)
-    free = changed.spots(0, 0, allow_unvalidated=True)
+    outside = model.spots([25.000001, -25.000001, 0, 0], [0, 0, 1.000001, -1.500001], allow_unvalidated=True)
+    numbers, flags = np.frombuffer(changed.lens), 0
+    for i in range(1, len(numbers)):                        # one bit in each lens number
+        keep, numbers[i] = numbers[i], np.nextafter(numbers[i], -np.inf)
+        flags += int(changed.spots(0, 0, allow_unvalidated=True)["validated"])
+        numbers[i] = keep
+    changed.lens.clear_radius_mm[4] = model.spots(0, 0)["eye_radius_mm"][0] - 1e-6   # the chief ray passes, one stop ray does not
+    part = changed.spots(0, 0, allow_unvalidated=True)
     lost = model.spots(80, 0, allow_unvalidated=True)
     check("7 only the built-in lens inside the range counts as validated",
           bool(r["validated"].all()) and not outside["validated"].any() and not outside["status"].any()
-          and free["validated"] == 0 and free["status"] == 0 and lost["validated"] == 0
-          and (lost["status"] == 4) == bool(np.isnan(lost["chief_mm"]).all())
+          and flags == 0
           and raises(ValueError, lambda: model.spots(25.5, 0)) and raises(ValueError, lambda: model.trace(0, 1.1, [[0, 0]]))
           and raises(ValueError, lambda: changed.spots(0, 0)))
+    fan, kind = model.trace(0, 0, model.spots(0, 0)["launch"] + np.column_stack([np.linspace(-1, 1, 201)] * 2))
+    good = np.isin(kind, (0, -16))                          # the other rays are invalid
+    check("7 an invalid ray and a pose without a complete spot give only NaN",
+          good.any() and not good.all() and np.isfinite(fan[good]).all() and np.isnan(fan[~good]).all()
+          and all(q["status"] == 4 and q["validated"] == 0 and all(np.isnan(q[n]).all() for n in q.dtype.names[:-2]) for q in (lost, part))
+          and all(np.isnan(v).all() for v in model.aim(0, 0, [[30, 0]])))
     changed.lens.struct_size = 1
     check("7 a wrong struct size and an unknown spot are refused",
-          raises(RuntimeError, lambda: changed.spots(0, 0, allow_unvalidated=True)) and raises(ValueError, lambda: type(model)(9, model.library)))
+          all(raises(RuntimeError, call) for call in (lambda: changed.spots(0, 0, True), lambda: changed.aim(0, 0, [[0, 0]], True), lambda: changed.trace(0, 0, [[0, 0]], True)))
+          and all(raises(ValueError, lambda: type(model)(n, model.library)) for n in (0, 1, 3, 9) if n not in SPOTS))
     xy = np.array([[0, 0], [1.2, 0], [0, -1.2]])
     t, weight = model.aim(5, 0.3, xy)
     state, k = model.trace(5, 0.3, t)
@@ -288,6 +266,12 @@ def main():
     if not args.codev_only:
         check("2 canon_lens.inc is the text made from the model file",
               LENS_FILE.read_bytes().replace(b"\r\n", b"\n") == lens_text().encode("ascii"))
+    from p2_finite_native import library_path
+    native = ROOT / "native"
+    files = [native / "CMakeLists.txt", *sorted(f for d in ("include", "src") for f in (native / d).iterdir() if f.suffix in (".h", ".hpp", ".cpp", ".inc"))]
+    source = hashlib.sha256(b"".join(f.read_bytes() for f in files).replace(b"\r", b"")).hexdigest().encode()
+    for path in {library_path(args.library), *(native / "bin").glob("*/*")}:
+        check(f"1 built from the present source: {path.parent.name}/{path.name}", source in path.read_bytes())
     for spot in SPOTS:
         try:
             check_spot(spot, args)

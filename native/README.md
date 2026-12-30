@@ -38,7 +38,7 @@ The native `predict` and `linearize` methods accept the same four-element pose. 
 
 ## Canon lens trace
 
-The library also traces P2 of the artificial-eye bench through the full Canon lens and its real stop ([p2_canon.h](include/p2_canon.h), [canon.cpp](src/canon.cpp)). The tracker does not use this part.
+The library also traces P1 and P2 of the artificial-eye bench through the full Canon lens and its real stop ([p2_canon.h](include/p2_canon.h), [canon.cpp](src/canon.cpp)). The tracker does not use this part.
 
 **Use without a build.** `native/bin` holds the built library for 64-bit Windows (`win-amd64`) and Linux (`linux-x86_64`, glibc 2.35 or later). Python takes this library first. `P2_FINITE_LIBRARY` selects another one. From the project root:
 
@@ -46,15 +46,15 @@ The library also traces P2 of the artificial-eye bench through the full Canon le
 python native/tests/check_canon.py
 ```
 
-The last line must be `PASS`. The test compares the library with 64,882 stored CODE V rays (limit 1 nm) and with the Python trace.
+The last line must be `PASS`. The test compares the library with the stored CODE V rays of P1 and P2, about 64,900 each (limit 1 nm) and with the Python trace.
 
 ```python
 from canon_native import CanonModel          # Script/ must be on the path
-r = CanonModel().spots([-5, 0, 5], 0.0)      # A in deg, X in mm
+r = CanonModel(1).spots([-5, 0, 5], 0.0)     # 1 = P1, 2 = P2 (default). A in deg, X in mm
 r["chief_mm"], r["centroid_mm"], r["rms_diameter_mm"]
 ```
 
-**Validity:** P2, the built-in lens with S9 = 24.21582086309779 mm, 850 nm, A −25 to +25 deg, X −1.5 to +1.0 mm. Outside this case the C functions set `validated = 0`, and Python raises `ValueError` unless `allow_unvalidated=True`.
+**Validity:** P1 and P2, the built-in lens with S9 = 24.21582086309779 mm, 850 nm, A −25 to +25 deg, X −1.5 to +1.0 mm. Outside this case the C functions set `validated = 0`, and Python raises `ValueError` unless `allow_unvalidated=True`. An invalid ray in `trace()` gives NaN: it misses the cornea, is blocked by it, is lost, or goes away from the camera.
 
 **Build from source** if the library does not load, or after a source change. This needs CMake 3.18 or later and a C++17 compiler. On Linux:
 
@@ -70,7 +70,7 @@ If the file in `native/bin` does not load, also set `P2_FINITE_LIBRARY` to the f
 
 On Windows, close all programs that use the library before `git pull`. Windows does not replace a DLL that is in use.
 
-**After a source change,** make both libraries again in the same commit: build, test with `--library`, copy the file to `native/bin/<platform>/`, and test again without `--library`. `check_canon.py --write-lens` writes `src/canon_lens.inc` from the CODE V model file.
+**After a source change,** make both libraries again in the same commit: build, test with `--library`, copy the file to `native/bin/<platform>/`, and test again without `--library`. `check_canon.py --write-lens` writes `src/canon_lens.inc` from the CODE V model file. Each library contains the SHA-256 of its source, and the test fails if one library is older than the source.
 
 ## Rig-independent source and camera configuration
 

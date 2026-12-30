@@ -117,7 +117,8 @@ bool cross_surface(const p2f_canon_lens &l, int k, double n1, Ray &r) {
     return std::isfinite(q[0] + q[1] + q[2] + e[0] + e[1] + e[2]);
 }
 
-// Trace to surface `last`. at(i, k, ray) is called after each surface kTraced[i] = k. Returns the class.
+// Trace to surface `last`. at(i, k, ray) is called after each surface kTraced[i] = k. Returns the class: 0 passed,
+// -kStop outside the stop, any other number for an invalid ray.
 template <class F>
 int trace(const System &s, double tx, double ty, int last, F &&at) {
     const p2f_canon_lens &l = s.lens;
@@ -144,7 +145,8 @@ int trace(const System &s, double tx, double ty, int last, F &&at) {
         } else if (k != 4) {
             r.q[2] -= l.thickness_mm[k - 1];
         }
-        if (!cross_surface(l, k, n1, r)) return event ? event : k;
+        const bool lost = !cross_surface(l, k, n1, r) || (k == kPupil && r.e[2] >= 0);  // or it goes away from the lens
+        if (lost) return event && event != -kStop ? event : k;
         n1 = l.index[k];
         if (!event && std::hypot(r.q[0], r.q[1]) > l.clear_radius_mm[k]) event = -k;
         at(i, k, r);
@@ -270,6 +272,7 @@ p2f_status p2f_canon_default_lens(uint32_t number, p2f_canon_lens *lens) {
 }
 
 const char *p2f_canon_model_sha256(void) { return kModelSha256; }
+const char *p2f_source_sha256(void) { return P2F_SOURCE_SHA256; }
 
 p2f_status p2f_canon_spots(const p2f_canon_lens *lens, uint32_t count, const double *poses, p2f_canon_spot *spots) {
     if (!usable(lens) || (count && (!poses || !spots))) return P2F_BAD_INPUT;
@@ -307,11 +310,11 @@ p2f_status p2f_canon_trace(const p2f_canon_lens *lens, const double *pose, uint3
     const System s(*lens, pose[0], pose[1]);
     for (std::size_t i = 0; i < count; ++i) {
         double *o = state + i * P2F_CANON_TRACED * 6;
-        std::fill_n(o, P2F_CANON_TRACED * 6, kNaN);
-        ray_class[i] = trace(s, launch[2 * i], launch[2 * i + 1], kSensor, [&](int n, int, const Ray &r) {
+        const int kind = ray_class[i] = trace(s, launch[2 * i], launch[2 * i + 1], kSensor, [&](int n, int, const Ray &r) {
             std::copy_n(r.q, 3, o + 6 * n);
             std::copy_n(r.e, 3, o + 6 * n + 3);
         });
+        if (kind && kind != -kStop) std::fill_n(o, P2F_CANON_TRACED * 6, kNaN);
     }
     return P2F_OK;
 }
