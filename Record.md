@@ -2,6 +2,61 @@
 
 **Current handoff, 2026-11-16: goal closed; FL is the accepted default and F/quadratic is the fallback or future option.** The user accepts approximately 1 arcmin FL gaze error. Current theory is [P4_MODEL.md](P4_MODEL.md), procedures/constants/results are [P4_IMPLEMENTATION.md](P4_IMPLEMENTATION.md), and the current documentation contract is `CURRENT_PLAN.md` Section 17. The dated closure at the end records the completed comparison and distinguishes the unchanged strict `CLOSE: F` verdict from this later user acceptance. Earlier model/status/protocol statements below are historical unless explicitly restated in that closure.
 
+## 2026-12-30: P2 forward model with the full Canon lens, validated against CODE V (XIMEA)
+
+**Result.** The Python forward model is validated against CODE V for P2 (zoom Z2, field F1). It was tested in CODE V at 19 poses, for A from -25 to +25 deg and X from -1.5 to +1.0 mm. The plan is `CURRENT_PLAN.md` Section 22. The script is `Script\canon_p2.py` (SHA-256 starts `9b196637`). The model is `codev_finite_pupil\p2_canon_model.seq` (SHA-256 starts `8d652d88`), with S9 = 24.21582086309779 mm.
+
+**Agreement.** The run traced 64,882 rays.
+
+| Check | Largest difference | Limit |
+|---|---:|---:|
+| Ray positions, CODE V against Python | 6.92e-7 nm | 1 nm |
+| Rays with a different class | 0 | 0 |
+| `SET VIG` factors against the prediction | 6.0e-8 | 1e-6 |
+| RMS diameter against `RMSSPOT` | 0.20 % | 1 % |
+
+All rays inside the stop reach the sensor at every pose. A test with the wrong sign of A was rejected.
+
+**P2 at each pose.** The last column is the chief ray minus the fitted pinhole model with its pupil at the camera pivot.
+
+| Pose | A (deg) | X (mm) | Chief ray x, y (px) | Centroid x, y (px) | RMS diameter (um) | Minus pinhole x, y (px) |
+|---|---:|---:|---|---|---:|---|
+| 201 | -25 | -1.5 | 1591.126, 280.673 | 1591.205, 280.650 | 67.16 | -7.46, 1.53 |
+| 202* | -25 | 0 | 1450.598, 282.587 | 1450.659, 282.565 | 45.21 | -5.71, 1.47 |
+| 203 | -25 | 1 | 1358.729, 283.967 | 1358.777, 283.945 | 30.73 | -4.62, 1.43 |
+| 204 | -12.5 | -1.5 | 1294.721, 280.903 | 1294.758, 280.880 | 48.41 | -3.93, 1.47 |
+| 205* | -12.5 | 0 | 1159.166, 282.958 | 1159.184, 282.936 | 26.65 | -2.40, 1.42 |
+| 206* | -12.5 | 1 | 1070.531, 284.443 | 1070.537, 284.421 | 12.85 | -1.43, 1.39 |
+| 1* | -4 | -1.5 | 1118.962, 281.413 | 1118.972, 281.391 | 31.62 | -1.97, 1.44 |
+| 6 | -4 | 1 | 899.993, 285.167 | 899.973, 285.145 | 9.16 | 0.38, 1.37 |
+| 25* | 0 | -1.5 | 1044.508, 281.765 | 1044.507, 281.743 | 23.06 | -1.16, 1.43 |
+| 28 | 0 | 0 | 913.523, 284.008 | 913.504, 283.985 | 7.83 | 0.24, 1.39 |
+| 30 | 0 | 1 | 827.834, 285.623 | 827.803, 285.601 | 16.61 | 1.14, 1.37 |
+| 37* | 2 | -1.5 | 1009.366, 281.967 | 1009.360, 281.944 | 18.80 | -0.78, 1.42 |
+| 42 | 2 | 1 | 793.794, 285.876 | 793.758, 285.855 | 20.98 | 1.50, 1.36 |
+| 207 | 12.5 | -1.5 | 848.521, 283.261 | 848.491, 283.238 | 14.28 | 0.93, 1.39 |
+| 208 | 12.5 | 0 | 721.400, 285.685 | 721.353, 285.664 | 33.02 | 2.26, 1.36 |
+| 209 | 12.5 | 1 | 638.181, 287.418 | 638.121, 287.397 | 46.75 | 3.12, 1.34 |
+| 210 | 25 | -1.5 | 710.105, 285.020 | 710.053, 284.998 | 46.56 | 2.36, 1.36 |
+| 211 | 25 | 0 | 585.999, 287.569 | 585.930, 287.547 | 66.91 | 3.65, 1.33 |
+| 212 | 25 | 1 | 504.693, 289.373 | 504.612, 289.352 | 80.56 | 4.50, 1.31 |
+
+\* CODE V needed a start value to find its own chief ray at this pose. The explicit rays do not use that search.
+
+**Limits.**
+
+1. The result validates the calculation for this prescription. It does not show that the model matches the real camera.
+2. The recordings cover only about -5 to +4 deg. No reference from another source exists for larger angles with X other than 0.
+3. The difference from the pinhole model comes mainly from the saved S9. The aperture itself moves the centroid by 0.02 to 0.08 px.
+4. At A = +25 deg with X = 0 and +1.0 mm the rays pass the 4.10 mm clear radius, but not 4.50 mm.
+5. The trace is geometric. It has no diffraction, LED size, pixel effects or lens-barrel apertures.
+
+**Errors found and corrected on the way.** The first index estimate used a wrong dispersion curve. The trace accepted virtual rays, so an early "second P2 ray" did not exist. The first run at 19 poses failed on the `SET VIG` factors only, because the plan used the LED-to-pupil distance of the zero pose at every pose. The corrected distance rule is in the CODE V manual. The second run used the same input and gave the same rays.
+
+**C++ version, same day.** The same P2 trace is in the native library (`native\src\canon.cpp`). It passed `native\tests\check_canon.py`: 64,882 CODE V rays with 0 class differences and at most 7.1e-7 nm; the CODE V pose table within 2.3e-7 nm; 126 other poses against Python within 3.8e-7 nm. Four wrong lens numbers were rejected. The tracker results were bit-identical at 1,000 poses. One pose takes 1.0 ms, and 113 ms in Python.
+
+**Audit status.** The Opus reviewer accepted the script and replayed the CODE V files of the first run. The coordinator checked the final run against its raw files.
+
 ## 2026-11-18: Alternative tilt model, rung L0 baseline (A = 0 D)
 
 **Audit status.** The advisor judged the run valid and confirmed the verdict. All numbers in this section are audited unless marked otherwise.

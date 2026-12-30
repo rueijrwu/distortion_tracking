@@ -36,6 +36,38 @@ with NativeTracker.from_file("calibrated_cornea.json") as tracker:
 
 The native `predict` and `linearize` methods accept the same four-element pose. They return sensor positions and the aperture mask, with a `(2 * spot_count)`-by-4 sensitivity matrix available from `linearize`. Calibration of a rotationally symmetric eye runs offline through [the finite-eye entry point](../Script/p2_finite.py).
 
+## Canon lens trace
+
+The library also traces P2 of the artificial-eye bench through the full Canon lens and its real stop ([p2_canon.h](include/p2_canon.h), [canon.cpp](src/canon.cpp)). The tracker does not use this part.
+
+**Use without a build.** `native/bin` holds the built library for 64-bit Windows (`win-amd64`) and Linux (`linux-x86_64`, glibc 2.35 or later). Python takes this library first. `P2_FINITE_LIBRARY` selects another one. From the project root:
+
+```text
+python native/tests/check_canon.py
+```
+
+The last line must be `PASS`. The test compares the library with 64,882 stored CODE V rays (limit 1 nm) and with the Python trace.
+
+```python
+from canon_native import CanonModel          # Script/ must be on the path
+r = CanonModel().spots([-5, 0, 5], 0.0)      # A in deg, X in mm
+r["chief_mm"], r["centroid_mm"], r["rms_diameter_mm"]
+```
+
+**Validity:** P2, the built-in lens with S9 = 24.21582086309779 mm, 850 nm, A −25 to +25 deg, X −1.5 to +1.0 mm. Outside this case the C functions set `validated = 0`, and Python raises `ValueError` unless `allow_unvalidated=True`.
+
+**Build from source** if the library does not load, or after a source change. This needs CMake 3.18 or later and a C++17 compiler. On Linux:
+
+```text
+cmake -S native -B runs/p2_finite/native_build -DCMAKE_BUILD_TYPE=Release
+cmake --build runs/p2_finite/native_build
+python3 native/tests/check_canon.py --library runs/p2_finite/native_build/libp2_finite.so
+```
+
+On Windows, use the build commands above and the file `Release/p2_finite.dll`. Do not use `-ffast-math`.
+
+**After a source change,** make both libraries again in the same commit: build, test with `--library`, copy the file to `native/bin/<platform>/`, and test again without `--library`. `check_canon.py --write-lens` writes `src/canon_lens.inc` from the CODE V model file.
+
 ## Rig-independent source and camera configuration
 
 The C++ forward model and inverse solver contain no hardcoded source or camera positions, angles, sensor scales, or channel counts. Configure any rig of `2` to `16` channels using `p2f_source`, `p2f_camera`, `p2f_channel`, and `p2f_rig` in C/C++, or `SourceConfig`, `CameraConfig`, `ChannelConfig`, and `RigConfig` in Python. Each source and camera is specified by its 3D position (`mm`) and CODE V tilt angles `(ade_deg, bde_deg, cde_deg)` in the neutral corneal-apex bench frame (`S2`, `+Z` into the eye, local-to-bench `Rx(-ADE) Ry(-BDE) Rz(-CDE)`), plus each camera's signed rear-nodal-to-sensor scale `sensor_scale_mm` and each channel's reflection surface (`posterior = 0` for P1, `1` for P2).

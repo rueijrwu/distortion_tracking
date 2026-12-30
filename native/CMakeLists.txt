@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(P2Finite VERSION 1.0.0 LANGUAGES CXX)
 include(GNUInstallDirs)
-add_library(p2_finite SHARED src/optics.cpp src/tracker.cpp)
+add_library(p2_finite SHARED src/optics.cpp src/tracker.cpp src/canon.cpp)
 add_library(P2Finite::p2_finite ALIAS p2_finite)
 target_compile_features(p2_finite PUBLIC cxx_std_17)
 target_compile_definitions(p2_finite PRIVATE P2F_BUILD)
@@ -11,6 +11,8 @@ target_include_directories(p2_finite PUBLIC
 set_target_properties(p2_finite PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
 if(MSVC)
     target_compile_options(p2_finite PRIVATE /W4)
+    # The C++ runtime is inside the DLL, so that it runs on a PC without Visual Studio.
+    set_target_properties(p2_finite PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 else()
     target_compile_options(p2_finite PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -21,6 +23,8 @@ if(SKBUILD)
         ARCHIVE DESTINATION p2_finite_native EXCLUDE_FROM_ALL)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../Script/p2_finite_native.py"
             DESTINATION p2_finite_native RENAME __init__.py)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../Script/canon_native.py"
+            DESTINATION p2_finite_native RENAME canon.py)
     return()
 endif()
 

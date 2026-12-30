@@ -5,6 +5,7 @@ import json
 import math
 import os
 import sys
+import sysconfig
 import weakref
 from dataclasses import asdict, dataclass
 from functools import lru_cache
@@ -406,8 +407,9 @@ def library_path(explicit=None):
     name = ("p2_finite.dll" if sys.platform == "win32" else
             "libp2_finite.dylib" if sys.platform == "darwin" else "libp2_finite.so")
     here = Path(__file__).resolve().parent
+    tracked = here.parent / "native" / "bin" / sysconfig.get_platform()  # win-amd64, linux-x86_64
     build = here.parent / "runs" / "p2_finite" / "native_build"
-    for directory in (here, build / "Release", build):
+    for directory in (here, tracked, build / "Release", build):
         for filename in ((name, "libp2_finite.dll") if sys.platform == "win32" else (name,)):
             path = directory / filename
             if path.is_file():

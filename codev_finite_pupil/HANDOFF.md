@@ -1,23 +1,64 @@
 # Handoff for the Artificial-Eye Purkinje Optical Bench
 
-**Last updated** 2026-12-29 · **Workspace** `/home/aplab/p2`
+**Last updated** 2026-12-30 · **Windows workspace** `codev_finite_pupil` · **Linux workspace** `/home/aplab/p2`
 
 ## 1. Current goal and status
 
-**Extend the forward model from a camera pinhole to a small finite entrance pupil.** Determine how aperture averaging and defocus change the four Purkinje spots and how much of the measured X-dependent gaze error they explain. Start offline with XIMEA and keep the fitted rig fixed for the comparison.
+**Goal:** find how much of the measured X-dependent gaze error (0.504 arcmin RMS) comes from the finite aperture and the real Canon lens.
 
-The ray path was checked in the native and Python code. The finite-pupil extension is **implemented offline for XIMEA and waits for the CODE V validation** (section 1a). The physical parameter sweeps and the pinhole comparison with real square waves are complete. Their errors, recording details and output links are in [RECORD, section 0000d](RECORD.md#0000d-pinhole-model-and-real-data-checks). The recording files remain at their original paths.
+| Part | Status, 2026-12-30 |
+|---|---|
+| P2 with the full Canon lens, Python trace against CODE V | Validated at 19 poses, 64,882 rays |
+| P2 in C++ | All gates passed on the Windows PC. An independent code review was still open at this commit |
+| P1 with the full Canon lens | **Not validated and not in the library yet.** The CODE V run is planned on the Windows PC. A second push will add it |
+| X-leakage test with P1 and P2 | Open. It will run on the other rig, after P1 is in the library |
 
-## 1a. Next step: CODE V validation (XIMEA only)
+Results: [Record.md](../Record.md), entry 2026-12-30. Plan and definitions: [CURRENT_PLAN.md](../CURRENT_PLAN.md), Sections 22 and 23. Facts for the leakage test: Section 23.9.
 
-**Goal:** show with CODE V 2024.03 SR1 that the forward model is correct. The user runs the package on the CODE V machine. The colour camera comes only after all XIMEA gates pass (user, 2026-12-29).
+## 1a. Use the C++ library on the other rig
 
-1. Take `fp_package_v1.zip` (SHA-256 `aa2d9eb953a0e39c25eb55b11336913473e5a4fab07200464c6b9210a1adeed7`). Unpack it to `C:\fp` and check it: [plan, section 6.2](PLAN_FINITE_PUPIL_CODEV_OPUS.md).
-2. Do Part A (plan 1.2 and 1.3). Its roll test chooses `lens_plus` or `lens_minus`. Then do Part C (plan 6.2). All lines to type are in `RUN_LIST.txt`.
-3. If CODE V rejects the first line of a Part C macro (`LCL NUM` with 32 names), split it into two `LCL NUM` lines. Correct only syntax, never a number. Copy changed files and notes to `C:\fp\out`.
-4. Bring back `fp_return_v1.zip`. LINUX then runs `fp_compare_codev.py` and `fp_linux_gates.py` in `runs/a_xtrans_sqwave/finite_pupil/`. Main limit: 1 nm for ray positions and path lengths.
+The other rig uses the C++ library only. It needs Python 3.10 or later and NumPy 1.23 or later. It does not need CODE V, a compiler or the `runs` folder. From the project root:
 
-**State:** the package passed a dry run with a Python stand-in, not with CODE V. Offline result, final only after the gates: on a smooth eye the full bundle, the known source and the real Gaussian fit change the gaze by 0.0045′ or less (limit 0.05′). The cause of the error in the real spots stays open. CODE V checks the ray tracing, not the shape of the real eye.
+```text
+git pull
+python3 native/tests/check_canon.py
+```
+
+1. The first lines show the path of the library. It must be in `native/bin`.
+2. The last line must be `PASS`. If it is not `PASS`, do not use the library on that PC.
+3. If the library does not load, build it from the source ([native/README.md](../native/README.md)). The Linux file needs glibc 2.35 or later (`ldd --version`).
+
+**The tracker also uses this library after the pull,** and not an older build in `runs`. The tracker code did not change. Its results were bit-identical at 1,000 poses on Windows. To keep another library, set `P2_FINITE_LIBRARY` to its path.
+
+```python
+import sys
+sys.path.insert(0, "Script")
+from canon_native import CanonModel
+
+r = CanonModel().spots([-5, 0, 5], 0.0)      # A in deg, X in mm
+px = r["centroid_mm"] / 0.0055 + [936, 416]  # XIMEA pixels
+```
+
+`chief_mm` is the chief ray. `centroid_mm` is the mean over the full stop. `rms_diameter_mm` is the spot size. `aim()` and `trace()` give single rays for a spot diagram.
+
+**Validity.** CODE V checked only this case: P2, S9 = 24.21582086309779 mm, 850 nm, the built-in lens, A from −25 to +25 deg and X from −1.5 to +1.0 mm. Python raises `ValueError` for another pose or a changed lens number. `allow_unvalidated=True` calculates it anyway, but that result is not validated. The check covers the calculation. It does not show that the prescription matches the real camera.
+
+## 1b. The CODE V model
+
+[p2_canon_model.seq](p2_canon_model.seq), saved by the user on 2026-12-29 at 15:24, SHA-256 `8d652d880ca88fcbe7555df9b4cdfdca88733d8cad2e1db4bea530295f66e1d1`. Do not edit it without the permission of the user. A changed byte needs a new validation.
+
+- **Spots:** P1 is Z1/F2 (lower LED). P2 is Z2/F1 (upper LED). Use these pairs, because the two zooms have different source depths.
+- **EPD** is zoomed: 0.158885 mm (Z1) and 0.0701085 mm (Z2). `SET VIG` gives factors at every pose. EPD and factors only set the CODE V ray sampling. The real aperture is the stop S16, `CIR 1.28879093963221` mm radius.
+- **S9** is 24.21582086309779 mm, optimized by CODE V. P1 and P2 share it. The value from the standalone Canon prescription is 25.37241481075184 mm. The user keeps the first value for P2. The value for P1 is still open; the default is the saved one.
+- **S21** is −81.143489653 mm, chosen to match the fitted angular scale. The standalone prescription gives −80.768879473 mm.
+- **P2 at A = 0, X = 0:** chief ray −0.123625306733, −0.725958406701 mm; centroid −0.123726785, −0.726079786 mm; RMS diameter 7.83 µm.
+- [canon_p2.py](../Script/canon_p2.py) is the validation record. It needs CODE V and starts its own session. Close other CODE V sessions before a run.
+
+## 1c. Earlier ideal-lens package
+
+`fp_package_v1.zip` (SHA-256 `aa2d9eb953a0e39c25eb55b11336913473e5a4fab07200464c6b9210a1adeed7`) and [its plan](PLAN_FINITE_PUPIL_CODEV_OPUS.md) use an ideal lens. Its CODE V Parts A and C did not run. The full Canon model replaces them as the next step. The offline smooth-eye result with the ideal lens is a gaze change of at most 0.0045′, against a limit of 0.05′. The cause of the error in the real spots remains open. The unpacked folder `fp_staging` is only on the Windows PC.
+
+The recording details and earlier errors are in RECORD, section 0000d, in the Linux workspace. The links in the sections below point to files in that workspace.
 
 ## 2. How the current ray trace works
 

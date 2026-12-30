@@ -11,3 +11,6 @@ runs/
 *.pkl
 *.pickle
 *.csv
+
+# The CODE V reference of the native tests is tracked
+!codev_finite_pupil/reference/*.csv

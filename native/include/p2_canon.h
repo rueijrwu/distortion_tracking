@@ -1,0 +1,66 @@
+/* Forward trace of one Purkinje spot through the full Canon lens and its real stop (surface S16).
+ *
+ * Checked against CODE V only for: spot P2, the built-in lens (S9 = 24.21582086309779 mm, 850 nm),
+ * eye angle A from -25 to +25 deg and stage position X from -1.5 to +1.0 mm.
+ * Outside this range, or with a changed lens, the functions still calculate, but the result is not
+ * CODE V-validated. p2f_canon_spot.validated tells the difference. */
+#ifndef P2_CANON_H
+#define P2_CANON_H
+
+#include "p2_finite.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define P2F_CANON_SURFACES 23 /* S0 to S22 of the CODE V model */
+#define P2F_CANON_TRACED 17   /* S4, S5, S6, S9 to S22, in this order */
+
+typedef struct {
+    uint32_t struct_size; /* sizeof(p2f_canon_lens) */
+    uint32_t spot;        /* 2 = P2 */
+    double led_xy_mm[2];
+    double thickness_mm[P2F_CANON_SURFACES], curvature_per_mm[P2F_CANON_SURFACES], conic[P2F_CANON_SURFACES];
+    double index[P2F_CANON_SURFACES];           /* medium after the surface */
+    double clear_radius_mm[P2F_CANON_SURFACES]; /* infinity: no limit. [16] is the camera stop */
+    double pivot_offset_mm;                     /* XOD of S3 */
+    double translation_axis[3];                 /* eye movement for +1 mm of X */
+    double camera_decenter_mm[3], camera_tilt_deg[3]; /* S8, CODE V signs */
+} p2f_canon_lens;
+
+typedef struct {
+    double launch[2];                   /* direction tangents of the chief ray at the LED */
+    double chief_mm[2], centroid_mm[2]; /* on the sensor S22. Centroid: equal weight for equal stop area */
+    double flux_centroid_mm[2];         /* weight: source solid angle per stop area */
+    double rms_diameter_mm, solid_angle_sr;
+    double eye_radius_mm[3];            /* largest crossing radius at S4, S5, S6 */
+    int32_t status;                     /* P2F_OK, or P2F_RAY_FAILURE and all values NaN */
+    int32_t validated;                  /* 1: built-in lens, and the pose is inside the checked range */
+} p2f_canon_spot;
+
+/* Built-in lens of a spot, generated from the CODE V model with this SHA-256. */
+P2F_API p2f_status p2f_canon_default_lens(uint32_t spot, p2f_canon_lens *lens);
+P2F_API const char *p2f_canon_model_sha256(void);
+
+/* Chief ray, centroids and spot size for pose_count poses (A deg, X mm). */
+P2F_API p2f_status p2f_canon_spots(const p2f_canon_lens *lens, uint32_t pose_count, const double *poses,
+                                   p2f_canon_spot *spots);
+
+/* Launch tangents (count x 2) of the rays through the points stop_xy_mm (count x 2) of S16. weight may be
+ * NULL; else it gets the source solid angle per stop area (sr/mm2). NaN: the ray was not found. */
+P2F_API p2f_status p2f_canon_aim(const p2f_canon_lens *lens, const double pose[2], uint32_t count,
+                                 const double *stop_xy_mm, double *launch, double *weight);
+
+/* Explicit rays. state: ray_count x P2F_CANON_TRACED x 6 = position (mm) and direction after the surface,
+ * in the frame of the surface. ray_class: 0 passed, +k no crossing or total reflection at Sk,
+ * -k outside the clear radius of Sk (the ray goes on). The first event counts. State is NaN from the
+ * surface where a ray is lost. */
+P2F_API p2f_status p2f_canon_trace(const p2f_canon_lens *lens, const double pose[2], uint32_t ray_count,
+                                   const double *launch, double *state, int32_t *ray_class);
+
+/* All functions are thread-safe. They keep no state and allocate no memory. */
+
+#ifdef __cplusplus
+}
+#endif
+#endif

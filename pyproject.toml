@@ -14,4 +14,4 @@ cmake.source-dir = "native"
 wheel.py-api = "py3"
 wheel.packages = []
 sdist.exclude = ["**"]
-sdist.include = ["pyproject.toml", "native/**", "Script/p2_finite_native.py"]
+sdist.include = ["pyproject.toml", "native/**", "Script/p2_finite_native.py", "Script/canon_native.py"]
