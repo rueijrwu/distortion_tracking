@@ -1,8 +1,13 @@
 /* Forward trace of one Purkinje spot through the full Canon lens and its real stop (surface S16).
  *
- * The equations are the same at every pose. Only the cornea, the lens and the stop limit the rays. A spot that is
- * blocked gives NaN. The comparison with CODE V used P1 and P2 with the built-in lens (S9 = 24.21582086309779 mm,
- * 850 nm), A from -25 to +25 deg and X from -1.5 to +1.0 mm. p2f_canon_spot.validated = 1 marks this range. */
+ * Every body is placed from one point O, as in the CODE V file. O is the centre of the eye rotation at X = 0.
+ * +z goes into the eye, +y is up, x = y cross z; the camera is on the -x side. Lengths in mm, angles in deg.
+ * A place is an origin and three tilts (ADE, BDE, CDE) with the CODE V signs:
+ *     v_parent = origin + Rx(-ADE) * Ry(-BDE) * Rz(+CDE) * v_local          (p2_finite.h uses Rz(-CDE))
+ * Only the cornea, the lens and the stop limit the rays. A spot that is blocked gives NaN.
+ * Surface numbers here, and in codev_finite_pupil/p2_canon_model.seq: S4, S5, S6 = S3, S4, S5 (cornea), S9 = none
+ * (a help plane fixed to the camera), S10 to S22 = S7 to S19 (lens, stop, sensor). The eye is S2 of the file.
+ */
 #ifndef P2_CANON_H
 #define P2_CANON_H
 
@@ -12,20 +17,19 @@
 extern "C" {
 #endif
 
-#define P2F_CANON_SURFACES 23 /* S0 to S22 of the CODE V model */
+#define P2F_CANON_SURFACES 23 /* S0 to S22 */
 #define P2F_CANON_TRACED 17   /* S4, S5, S6, S9 to S22, in this order */
 
 typedef struct {
     uint32_t struct_size; /* sizeof(p2f_canon_lens) */
     uint32_t spot;        /* 1 = P1, 2 = P2 */
-    double led_xy_mm[2];
+    double led_mm[3];                        /* S0, from O */
+    double cornea_mm[3], cornea_tilt_deg[3]; /* S4: front vertex, in the eye */
+    double rear_mm[2], rear_tilt_deg[3];     /* S5: x, y of the rear vertex, in S4. Its depth is thickness_mm[4]. P1: 0 */
+    double camera_mm[3], camera_tilt_deg[3]; /* vertex of the first lens surface S10, from O. Local -z: into the lens */
     double thickness_mm[P2F_CANON_SURFACES], curvature_per_mm[P2F_CANON_SURFACES], conic[P2F_CANON_SURFACES];
     double index[P2F_CANON_SURFACES];           /* medium after the surface */
     double clear_radius_mm[P2F_CANON_SURFACES]; /* infinity: no limit. [16] is the camera stop */
-    double pivot_offset_mm;                     /* XOD of S3 */
-    double translation_axis[3];                 /* eye movement for +1 mm of X */
-    /* S8. Tilt (ADE, BDE, CDE): v_parent = Rx(-ADE) * Ry(-BDE) * Rz(+CDE) * v_local. p2_finite.h uses Rz(-CDE). */
-    double camera_decenter_mm[3], camera_tilt_deg[3];
 } p2f_canon_lens;
 
 typedef struct {
@@ -35,7 +39,7 @@ typedef struct {
     double rms_diameter_mm, solid_angle_sr;
     double eye_radius_mm[3];            /* S4, S5, S6: largest crossing radius of the 96 sample rays */
     int32_t status;                     /* P2F_OK, or P2F_RAY_FAILURE and all values NaN */
-    int32_t validated;                  /* information only. 1: built-in lens, pose in the range compared with CODE V */
+    int32_t reserved;
 } p2f_canon_spot;
 
 /* Built-in lens of a spot, generated from the CODE V model with this SHA-256. */
@@ -44,13 +48,16 @@ P2F_API const char *p2f_canon_model_sha256(void);
 /* SHA-256 of the source files that this library was built from (native/CMakeLists.txt). */
 P2F_API const char *p2f_source_sha256(void);
 
-/* Chief ray, centroids and spot size for pose_count poses (A deg, X mm). */
+/* A pose is the place of the eye from O, six numbers: x, y, z of the rotation centre, then ADE (+: looks down),
+ * BDE (+: looks to +x, away from the camera) and CDE (torsion). */
+
+/* Chief ray, centroids and spot size for pose_count poses. */
 P2F_API p2f_status p2f_canon_spots(const p2f_canon_lens *lens, uint32_t pose_count, const double *poses,
                                    p2f_canon_spot *spots);
 
 /* Launch tangents (count x 2) of the rays through the points stop_xy_mm (count x 2) of S16. weight may be
  * NULL; else it gets the source solid angle per stop area (sr/mm2). NaN: the ray was not found. */
-P2F_API p2f_status p2f_canon_aim(const p2f_canon_lens *lens, const double pose[2], uint32_t count,
+P2F_API p2f_status p2f_canon_aim(const p2f_canon_lens *lens, const double pose[6], uint32_t count,
                                  const double *stop_xy_mm, double *launch, double *weight);
 
 /* Explicit rays. state: ray_count x P2F_CANON_TRACED x 6 = position (mm) and direction after the surface,
@@ -59,7 +66,7 @@ P2F_API p2f_status p2f_canon_aim(const p2f_canon_lens *lens, const double pose[2
  * its clear radius (4, -4, -5), is lost at surface k (k), or goes away from the lens after the eye (9). CODE V can
  * give another number for an invalid ray.
  * For P1 the surfaces S4, S5 and S6 are one mirror: the direction at S4 is the one before the reflection. */
-P2F_API p2f_status p2f_canon_trace(const p2f_canon_lens *lens, const double pose[2], uint32_t ray_count,
+P2F_API p2f_status p2f_canon_trace(const p2f_canon_lens *lens, const double pose[6], uint32_t ray_count,
                                    const double *launch, double *state, int32_t *ray_class);
 
 /* All functions are thread-safe. They keep no state and allocate no memory. */

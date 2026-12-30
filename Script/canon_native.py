@@ -6,9 +6,10 @@ It needs only NumPy and the native library. It does not need CODE V, the canon_p
     r = CanonModel(1).spots([-5, 0, 5], 0.0)     # 1 = P1, 2 = P2 (default). A in deg, X in mm
     r["chief_mm"], r["centroid_mm"], r["rms_diameter_mm"]
 
+A pose has six values: X along the stage axis, Y and Z along the axes of O (mm), and the eye angles A (horizontal,
++: away from the camera), V (vertical, +: down) and T (torsion), in deg. The order is V, then A, then T.
 It works at every pose where the cornea, the lens and the stop pass the light. A blocked spot gives NaN and status 4.
-The comparison with CODE V used the built-in lens (S9 = 24.21582086309779 mm, 850 nm), A -25 to +25 deg and
-X -1.5 to +1.0 mm. The field "validated" is 1 there. It is information only.
+Use Script/canon_rig.py to change the rig or the eye.
 
     python Script/canon_native.py grid           # writes one file to runs/canon_native
 """
@@ -21,21 +22,21 @@ import numpy as np
 
 from p2_finite_native import library_path
 
-A_RANGE, X_RANGE = (-25.0, 25.0), (-1.5, 1.0)
+STAGE_AXIS = (0.9992797235760056, 0.0011054350657949403, -0.037931676250558925)  # eye movement for +1 mm of X
 SURFACES = (4, 5, 6, *range(9, 23))  # second axis of the ray states
 _D = ct.c_double
 
 
 class Lens(ct.Structure):
-    _fields_ = [("struct_size", ct.c_uint32), ("spot", ct.c_uint32), ("led_xy_mm", _D * 2),
-                ("thickness_mm", _D * 23), ("curvature_per_mm", _D * 23), ("conic", _D * 23), ("index", _D * 23),
-                ("clear_radius_mm", _D * 23), ("pivot_offset_mm", _D), ("translation_axis", _D * 3),
-                ("camera_decenter_mm", _D * 3), ("camera_tilt_deg", _D * 3)]
+    _fields_ = [("struct_size", ct.c_uint32), ("spot", ct.c_uint32), ("led_mm", _D * 3),
+                ("cornea_mm", _D * 3), ("cornea_tilt_deg", _D * 3), ("rear_mm", _D * 2), ("rear_tilt_deg", _D * 3),
+                ("camera_mm", _D * 3), ("camera_tilt_deg", _D * 3), ("thickness_mm", _D * 23), ("curvature_per_mm", _D * 23), ("conic", _D * 23), ("index", _D * 23),
+                ("clear_radius_mm", _D * 23)]
 
 
 SPOT = np.dtype([("launch", float, 2), ("chief_mm", float, 2), ("centroid_mm", float, 2),
                  ("flux_centroid_mm", float, 2), ("rms_diameter_mm", float), ("solid_angle_sr", float),
-                 ("eye_radius_mm", float, 3), ("status", np.int32), ("validated", np.int32)])
+                 ("eye_radius_mm", float, 3), ("status", np.int32), ("reserved", np.int32)])
 
 
 def _pointer(a, kind=_D):
@@ -51,7 +52,7 @@ def _pairs(values):
 
 
 class CanonModel:
-    """One spot of the rig. .lens holds the lens data and can be changed."""
+    """One spot of the rig. .lens holds the lens data, .stage_axis the direction of X, .zero six offsets (X, Y, Z, V, A, T)."""
 
     def __init__(self, spot=2, library=None):
         self.library = library_path(library)
@@ -67,30 +68,42 @@ class CanonModel:
         self.lens, self.model_sha256 = Lens(), dll.p2f_canon_model_sha256().decode()
         if dll.p2f_canon_default_lens(spot, self.lens) != 0:
             raise ValueError(f"The library has no built-in lens for spot P{spot}.")
+        self.stage_axis, self.zero = STAGE_AXIS, (0.0,) * 6
+
+    def pose(self, A, X=0.0, Y=0.0, Z=0.0, V=0.0, T=0.0):
+        """The six numbers of the library: x, y, z of the rotation centre from O, then ADE, BDE, CDE of the eye."""
+        x, y, z, v, a, t = np.broadcast_arrays(*(np.asarray(q, float) + z0 for q, z0 in zip((X, Y, Z, V, A, T), self.zero)))
+        u = self.stage_axis
+        return np.ascontiguousarray(np.stack([x * u[0], x * u[1] + y, x * u[2] + z, v, a, t], -1))
 
     @staticmethod
     def _check(status):
         if status:
             raise RuntimeError({1: "Bad input.", 4: "No chief ray at this pose."}.get(status, f"Status {status}."))
 
-    def spots(self, angle_deg, x_mm):
+    def spots(self, A, X=0.0, **more):
         """Chief ray, centroids and spot size. The result has the shape of the inputs and the fields of SPOT."""
-        a, x = np.broadcast_arrays(np.asarray(angle_deg, float), np.asarray(x_mm, float))
-        pose = np.ascontiguousarray(np.stack([a, x], -1))
-        out = np.zeros(a.shape, SPOT)
-        self._check(self._dll.p2f_canon_spots(self.lens, a.size, _pointer(pose), out.ctypes.data))
+        pose = self.pose(A, X, **more)
+        out = np.zeros(pose.shape[:-1], SPOT)
+        self._check(self._dll.p2f_canon_spots(self.lens, out.size, _pointer(pose), out.ctypes.data))
         return out
 
-    def aim(self, angle_deg, x_mm, stop_xy_mm):
+    def _one(self, *pose, **more):
+        p = self.pose(*pose, **more)
+        if p.shape != (6,):
+            raise TypeError("Give one pose.")
+        return p
+
+    def aim(self, A, X, stop_xy_mm, **more):
         """Launch tangents (n, 2) through points of the stop S16, and the source solid angle per stop area."""
-        pose, xy = np.array([float(angle_deg), float(x_mm)]), _pairs(stop_xy_mm)
+        pose, xy = self._one(A, X, **more), _pairs(stop_xy_mm)
         t, w = np.empty(xy.shape), np.empty(len(xy))
         self._check(self._dll.p2f_canon_aim(self.lens, _pointer(pose), len(xy), _pointer(xy), _pointer(t), _pointer(w)))
         return t, w
 
-    def trace(self, angle_deg, x_mm, launch):
+    def trace(self, A, X, launch, **more):
         """States (n, 17, 6) at SURFACES and the class of each ray: 0 passed, -16 outside the stop, else invalid (NaN)."""
-        pose, t = np.array([float(angle_deg), float(x_mm)]), _pairs(launch)
+        pose, t = self._one(A, X, **more), _pairs(launch)
         state, kind = np.empty((len(t), 17, 6)), np.empty(len(t), np.int32)
         self._check(self._dll.p2f_canon_trace(self.lens, _pointer(pose), len(t), _pointer(t), _pointer(state),
                                               _pointer(kind, ct.c_int32)))
@@ -98,12 +111,12 @@ class CanonModel:
 
 
 def grid(spot, da, dx):
-    """Table over the range compared with CODE V. Read it between the points with a cubic spline in A and X."""
+    """Table over the range of the recordings. Read it between the points with a cubic spline in A and X."""
     na, nx = round(50 / da), round(2.5 / dx)
     if min(na, nx) < 1 or abs(na * da - 50) > 1e-9 or abs(nx * dx - 2.5) > 1e-9:
         raise SystemExit("The step in A must divide 50 deg, and the step in X must divide 2.5 mm.")
     model = CanonModel(spot)
-    a, x = np.linspace(*A_RANGE, na + 1), np.linspace(*X_RANGE, nx + 1)
+    a, x = np.linspace(-25, 25, na + 1), np.linspace(-1.5, 1.0, nx + 1)
     r = model.spots(a[:, None], x[None, :])
     out = Path(__file__).resolve().parents[1] / "runs" / "canon_native" / f"p{spot}_grid_{da:g}deg_{dx:g}mm.npz"
     out.parent.mkdir(parents=True, exist_ok=True)

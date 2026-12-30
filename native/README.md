@@ -54,7 +54,9 @@ r = CanonModel(1).spots([-5, 0, 5], 0.0)     # 1 = P1, 2 = P2 (default). A in de
 r["chief_mm"], r["centroid_mm"], r["rms_diameter_mm"]
 ```
 
-**Range:** there is no angle limit. Only the cornea, the lens and the stop limit the light. A blocked spot gives status 4 and NaN. The comparison with CODE V used P1 and P2, the built-in lens with S9 = 24.21582086309779 mm, 850 nm, A −25 to +25 deg, X −1.5 to +1.0 mm. The field `validated` is 1 there; it is information only. An invalid ray in `trace()` gives NaN: it misses the cornea, is blocked by it, is lost, or goes away from the camera.
+**Range:** there is no angle limit. Only the cornea, the lens and the stop limit the light. A blocked spot gives status 4 and NaN. More pose values are possible: `spots(A, X, Y=, Z=, V=, T=)`. The comparison with CODE V used P1 and P2 at 19 poses (A −25 to +25 deg, X −1.5 to +1.0 mm) and at four poses with all other freedoms. An invalid ray in `trace()` gives NaN: it misses the cornea, is blocked by it, is lost, or goes away from the camera.
+
+**Configure or fit:** [canon_rig.py](../Script/canon_rig.py) has one name for each physical value of the LEDs, the eye and the camera. It drives P1 and P2 together, saves and loads JSON, and fits measured positions. All places are from one origin, the centre of the eye rotation ([p2_canon.h](include/p2_canon.h)).
 
 **Build from source** if the library does not load, or after a source change. This needs CMake 3.18 or later and a C++17 compiler. On Linux:
 

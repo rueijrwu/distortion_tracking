@@ -1,4 +1,4 @@
-// Forward trace through the full Canon lens. Geometry and rules: CURRENT_PLAN.md, Sections 22 and 23.
+// Forward trace through the full Canon lens. Geometry and rules: p2_canon.h and CURRENT_PLAN.md, Section 25.
 #include "p2_canon.h"
 
 #include <algorithm>
@@ -45,37 +45,39 @@ Matrix codev_rotation(double ade, double bde, double cde) {
     return x * y * z;
 }
 
-struct Ray { double q[3], e[3]; };  // position and direction in the frame of the current surface
+struct Ray { double q[3], e[3]; };  // position and direction
 
-// One lens at one pose: the LED in the eye frame, and the step from the eye frame to the camera frame.
+// Place of a body in its parent frame, as one CODE V surface: origin (mm), then the tilts (deg).
+struct Place {
+    Matrix m;
+    double o[3];
+
+    Place(double x, double y, double z, const double *tilt) : m(codev_rotation(tilt[0], tilt[1], tilt[2])), o{x, y, z} {}
+
+    Ray in(const Ray &r) const {  // parent to local
+        const double q[3] = {r.q[0] - o[0], r.q[1] - o[1], r.q[2] - o[2]};
+        Ray p{};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) { p.q[i] += m.m[j][i] * q[j]; p.e[i] += m.m[j][i] * r.e[j]; }
+        return p;
+    }
+    Ray out(const Ray &r) const {  // local to parent
+        Ray p{{o[0], o[1], o[2]}, {}};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) { p.q[i] += m.m[i][j] * r.q[j]; p.e[i] += m.m[i][j] * r.e[j]; }
+        return p;
+    }
+};
+
+// One lens at one pose.
 struct System {
     const p2f_canon_lens &lens;
-    double led[3], eye[3][3], camera[3][3], shift[3];
+    const Place eye, front, rear, camera;  // eye from O, S4 in the eye, S5 in S4, first lens vertex from O
 
-    System(const p2f_canon_lens &l, double angle, double x) : lens(l) {
-        const double *t = l.thickness_mm;
-        const Matrix e = codev_rotation(0, angle, 0);
-        const Matrix c = codev_rotation(l.camera_tilt_deg[0], l.camera_tilt_deg[1], l.camera_tilt_deg[2]);
-        double s4[3], s9[3];
-        for (int i = 0; i < 3; ++i) {
-            s4[i] = x * l.translation_axis[i] - e.m[i][0] * l.pivot_offset_mm + e.m[i][2] * t[3];
-            s9[i] = l.camera_decenter_mm[i] + c.m[i][2] * t[8];
-        }
-        s4[0] += l.pivot_offset_mm;
-        s4[2] += t[1] + t[2];
-        s9[2] += t[1] + t[7];  // S7 returns to S2
-        const double source[3] = {l.led_xy_mm[0] - s4[0], l.led_xy_mm[1] - s4[1], -t[0] - s4[2]};
-        for (int i = 0; i < 3; ++i) {
-            led[i] = shift[i] = 0;
-            for (int j = 0; j < 3; ++j) {
-                led[i] += e.m[j][i] * source[j];
-                shift[i] += c.m[j][i] * (s4[j] + (t[4] + t[5]) * e.m[j][2] - s9[j]);  // S6 seen from S9
-                eye[i][j] = e.m[j][i];
-                camera[i][j] = 0;
-                for (int k = 0; k < 3; ++k) camera[i][j] += c.m[k][i] * e.m[k][j];
-            }
-        }
-    }
+    System(const p2f_canon_lens &l, const double *p)
+        : lens(l), eye(p[0], p[1], p[2], p + 3), front(l.cornea_mm[0], l.cornea_mm[1], l.cornea_mm[2], l.cornea_tilt_deg),
+          rear(l.rear_mm[0], l.rear_mm[1], l.thickness_mm[4], l.rear_tilt_deg),
+          camera(l.camera_mm[0], l.camera_mm[1], l.camera_mm[2], l.camera_tilt_deg) {}
 };
 
 void normalize(double *v) {
@@ -124,29 +126,17 @@ bool cross_surface(const p2f_canon_lens &l, int k, double n1, Ray &r) {
 template <class F>
 int trace(const System &s, double tx, double ty, int last, F &&at) {
     const p2f_canon_lens &l = s.lens;
-    double d[3] = {tx, ty, 1}, n1 = 1;
-    normalize(d);
-    Ray r;
-    for (int i = 0; i < 3; ++i) {
-        r.q[i] = s.led[i];
-        r.e[i] = s.eye[i][0] * d[0] + s.eye[i][1] * d[1] + s.eye[i][2] * d[2];
-    }
+    double n1 = 1;
+    Ray r{{l.led_mm[0], l.led_mm[1], l.led_mm[2]}, {tx, ty, 1}};
+    normalize(r.e);
     int event = 0;
     for (int i = 0; i < P2F_CANON_TRACED && kTraced[i] <= last; ++i) {
         const int k = kTraced[i];
-        if (k == kPupil) {
-            const Ray p = r;
-            for (int j = 0; j < 3; ++j) {
-                r.q[j] = s.shift[j];
-                r.e[j] = 0;
-                for (int m = 0; m < 3; ++m) {
-                    r.q[j] += s.camera[j][m] * p.q[m];
-                    r.e[j] += s.camera[j][m] * p.e[m];
-                }
-            }
-        } else if (k != 4) {
-            r.q[2] -= l.thickness_mm[k - 1];
-        }
+        if (k == 4) r = s.front.in(s.eye.in(r));
+        else if (k == 5) r = s.rear.in(r);
+        else if (k == 6) r = s.rear.out(r);  // S6 is S4 again
+        else if (k == kPupil) r = s.camera.in(s.eye.out(s.front.out(r)));
+        if (k >= kPupil) r.q[2] -= l.thickness_mm[k - 1];
         const bool lost = !cross_surface(l, k, n1, r) || (k == kPupil && r.e[2] >= 0);  // or it goes away from the lens
         if (lost) return event && event != -kStop ? event : k;
         n1 = l.index[k];
@@ -193,33 +183,33 @@ bool aim(const System &s, int k, double x, double y, double *t, Slope &j) {
 
 // Chief ray: start from the mirror law at the sphere of S5 alone, aim at the centre of S9, then of S16.
 bool direct_chief_ray(const System &s, double *t, Slope &j) {
-    const p2f_canon_lens &l = s.lens;
-    const double radius = 1 / l.curvature_per_mm[5], centre = l.thickness_mm[4] + radius;
-    double led[3], u[3], v[3], n[3], d[3] = {};
-    for (int i = 0; i < 3; ++i) {  // LED and centre of S9 seen from the centre of the sphere, in the eye frame
-        led[i] = u[i] = s.led[i] - (i == 2 ? centre : 0);
-        v[i] = i == 2 ? l.thickness_mm[4] + l.thickness_mm[5] - centre : 0;
-        for (int k = 0; k < 3; ++k) v[i] -= s.camera[k][i] * s.shift[k];
-    }
+    const double radius = 1 / s.lens.curvature_per_mm[5];
+    const Ray c = s.eye.out(s.front.out(s.rear.out({{0, 0, radius}, {}})));    // centre of the sphere
+    const Ray pupil = s.camera.out({{0, 0, s.lens.thickness_mm[kPupil - 1]}, {}});
+    double u[3], v[3], n[3], d[3];
+    for (int i = 0; i < 3; ++i) { u[i] = s.lens.led_mm[i] - c.q[i]; v[i] = pupil.q[i] - c.q[i]; }
     normalize(u);
     normalize(v);
     for (int i = 0; i < 3; ++i) n[i] = u[i] + v[i];
     normalize(n);
-    for (int i = 0; i < 3; ++i)
-        for (int k = 0; k < 3; ++k) d[i] += s.eye[k][i] * (radius * n[k] - led[k]);  // LED to mirror point, bench
+    for (int i = 0; i < 3; ++i) d[i] = c.q[i] + radius * n[i] - s.lens.led_mm[i];  // LED to mirror point
     t[0] = d[0] / d[2];
     t[1] = d[1] / d[2];
     return aim(s, kPupil, 0, 0, t, j) && aim(s, kStop, 0, 0, t, j);
 }
 
-// Chief ray at any pose. If the direct start fails, follow the ray from A = 0 in steps of 1 deg.
-bool chief_ray(const System &s, double angle, double x, double *t, Slope &j) {
+// Chief ray at any pose. If the direct start fails, follow the ray from the straight eye in steps of 1 deg.
+bool chief_ray(const System &s, const double *pose, double *t, Slope &j) {
     if (direct_chief_ray(s, t, j)) return true;
-    if (!(std::abs(angle) <= 180) || !direct_chief_ray(System(s.lens, 0, x), t, j)) return false;
-    const int steps = int(std::ceil(std::abs(angle)));
-    for (int i = 1; i <= steps; ++i)
-        if (!aim(i == steps ? s : System(s.lens, angle * i / steps, x), kStop, 0, 0, t, j)) return false;
-    return steps > 0;
+    const double most = std::max({std::abs(pose[3]), std::abs(pose[4]), std::abs(pose[5])});
+    if (!(most > 0 && most <= 180)) return false;
+    const int steps = int(std::ceil(most));
+    for (int i = 0; i <= steps; ++i) {
+        const double f = double(i) / steps, part[6] = {pose[0], pose[1], pose[2], f * pose[3], f * pose[4], f * pose[5]};
+        const System p(s.lens, i == steps ? pose : part);
+        if (!(i ? aim(p, kStop, 0, 0, t, j) : direct_chief_ray(p, t, j))) return false;
+    }
+    return true;
 }
 
 // Launch through a point of S16, started from the chief ray. weight: source solid angle per stop area.
@@ -233,10 +223,10 @@ bool stop_ray(const System &s, const double *chief, const Slope &j0, double x, d
     return true;
 }
 
-bool spot(const System &s, double angle, double x_mm, p2f_canon_spot &o) {
+bool spot(const System &s, const double *pose, p2f_canon_spot &o) {
     Slope j;
     double chief[2], sensor[2] = {}, sum = 0, flux = 0, m[5] = {};
-    if (!chief_ray(s, angle, x_mm, chief, j)) return false;
+    if (!chief_ray(s, pose, chief, j)) return false;
     if (trace(s, chief[0], chief[1], kSensor, [&](int, int k, const Ray &r) {
             if (k == kSensor) { sensor[0] = r.q[0]; sensor[1] = r.q[1]; }
         }) != 0) return false;
@@ -269,12 +259,6 @@ bool spot(const System &s, double angle, double x_mm, p2f_canon_spot &o) {
 
 bool usable(const p2f_canon_lens *l) { return l && l->struct_size == sizeof(p2f_canon_lens) && l->curvature_per_mm[5] != 0; }
 
-bool validated(const p2f_canon_lens &l, double angle, double x) {
-    constexpr double margin = 1e-9;  // rounding of a grid step
-    if (!(std::abs(angle) <= 25 + margin && x >= -1.5 - margin && x <= 1 + margin)) return false;
-    return std::any_of(std::begin(kLens), std::end(kLens), [&](const p2f_canon_lens &k) { return !std::memcmp(&k, &l, sizeof l); });
-}
-
 }  // namespace
 
 p2f_status p2f_canon_default_lens(uint32_t number, p2f_canon_lens *lens) {
@@ -289,14 +273,9 @@ const char *p2f_source_sha256(void) { return P2F_SOURCE_SHA256; }
 p2f_status p2f_canon_spots(const p2f_canon_lens *lens, uint32_t count, const double *poses, p2f_canon_spot *spots) {
     if (!usable(lens) || (count && (!poses || !spots))) return P2F_BAD_INPUT;
     for (uint32_t i = 0; i < count; ++i) {
-        const double angle = poses[2 * std::size_t(i)], x = poses[2 * std::size_t(i) + 1];
-        p2f_canon_spot &o = spots[i];
-        if (spot(System(*lens, angle, x), angle, x, o)) {
-            o.status = P2F_OK;
-            o.validated = validated(*lens, angle, x);
-        } else {
-            o = {{kNaN, kNaN}, {kNaN, kNaN}, {kNaN, kNaN}, {kNaN, kNaN}, kNaN, kNaN, {kNaN, kNaN, kNaN}, P2F_RAY_FAILURE, 0};
-        }
+        const double *pose = poses + 6 * std::size_t(i);
+        if (spot(System(*lens, pose), pose, spots[i])) spots[i].status = P2F_OK;
+        else spots[i] = {{kNaN, kNaN}, {kNaN, kNaN}, {kNaN, kNaN}, {kNaN, kNaN}, kNaN, kNaN, {kNaN, kNaN, kNaN}, P2F_RAY_FAILURE, 0};
     }
     return P2F_OK;
 }
@@ -304,10 +283,10 @@ p2f_status p2f_canon_spots(const p2f_canon_lens *lens, uint32_t count, const dou
 p2f_status p2f_canon_aim(const p2f_canon_lens *lens, const double *pose, uint32_t count, const double *stop_xy,
                          double *launch, double *weight) {
     if (!usable(lens) || !pose || (count && (!stop_xy || !launch))) return P2F_BAD_INPUT;
-    const System s(*lens, pose[0], pose[1]);
+    const System s(*lens, pose);
     Slope j;
     double chief[2];
-    if (!chief_ray(s, pose[0], pose[1], chief, j)) return P2F_RAY_FAILURE;
+    if (!chief_ray(s, pose, chief, j)) return P2F_RAY_FAILURE;
     for (std::size_t i = 0; i < count; ++i) {
         double w = kNaN, *t = launch + 2 * i;
         if (!stop_ray(s, chief, j, stop_xy[2 * i], stop_xy[2 * i + 1], t, w)) t[0] = t[1] = w = kNaN;
@@ -319,7 +298,7 @@ p2f_status p2f_canon_aim(const p2f_canon_lens *lens, const double *pose, uint32_
 p2f_status p2f_canon_trace(const p2f_canon_lens *lens, const double *pose, uint32_t count, const double *launch,
                            double *state, int32_t *ray_class) {
     if (!usable(lens) || !pose || (count && (!launch || !state || !ray_class))) return P2F_BAD_INPUT;
-    const System s(*lens, pose[0], pose[1]);
+    const System s(*lens, pose);
     for (std::size_t i = 0; i < count; ++i) {
         double *o = state + i * P2F_CANON_TRACED * 6;
         const int kind = ray_class[i] = trace(s, launch[2 * i], launch[2 * i + 1], kSensor, [&](int n, int, const Ray &r) {

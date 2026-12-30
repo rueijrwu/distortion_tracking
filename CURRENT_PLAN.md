@@ -1,5 +1,79 @@
 # Current plan
 
+## 25. General forward model with one global reference (in use since 2026-12-30)
+
+This section replaces the lens struct, the pose and the "validated" rules of Sections 22 to 24. There is no angle limit any more.
+
+### 25.1 Reference O
+
+1. O is the centre of the eye rotation at X = 0. It is fixed on the bench. All bodies have their place from O.
+2. y is the rotation axis of A, up. y = 0 is the height of the front cornea vertex.
+3. z is parallel to the eye axis at A = 0, from the LEDs into the eye. x = y cross z. The camera is on the -x side.
+4. Place of a body: `v_parent = origin + Rx(-ADE) * Ry(-BDE) * Rz(+CDE) * v_local` (CODE V signs).
+
+### 25.2 The CODE V file
+
+`codev_finite_pupil\p2_canon_model.seq`, SHA-256 `76e737e75cb4ae0c6ef56d6350b61f8416b1e99557860e3c548d47c6241134a5`. The user made the structure. The old file is in Git at commit `060014c`; `canon_p1.py` and `canon_p2.py` read only that file.
+
+| Surface | Body | Values |
+|---|---|---|
+| S0 | LED | XOB, YOB, THI S0 (from the LED to O) |
+| S1 | O | plane |
+| S2 | eye | XDE, YDE, ZDE, ADE, BDE, CDE: the pose. THI S2 = cornea.z |
+| S3 | front cornea | XDE = cornea.x. P1 reflects here |
+| S4 | rear cornea | P2 reflects here. Offset and tilt with `DAR S4` (not in the file, because they are 0) |
+| S5 | front cornea, way out | |
+| S6 | return to S1 | THI S6 = camera.z |
+| S7 to S19 | Canon lens, stop S13, sensor S19 | S7: first lens vertex, XDE, YDE, ADE, BDE, CDE. The rest never changes |
+
+P1 is Z1/F2. P2 is Z2/F1. The C++ code keeps its internal numbers: S4, S5, S6 are S3, S4, S5 of the file, and S10 to S22 are S7 to S19. Its S9 is a help plane, 24.21582086309779 mm behind the first lens vertex. It is not a parameter.
+
+### 25.3 Pose and parameters
+
+1. Pose: X along the stage direction, Y and Z along the axes of O (mm), then V (vertical, ADE, +: down), A (horizontal, BDE, +: away from the camera), T (torsion, CDE). The order is shift, V, A, T.
+2. `Script\canon_rig.py` has one name for each physical value. A shared value reaches P1 and P2. The defaults come from the library.
+
+| Name | Meaning | Default in a rig fit |
+|---|---|---|
+| led1.x y z, led2.x y z | fiber tips of P1 and P2 | free |
+| camera.x y z, camera.ade, camera.bde | first lens vertex and lens normal | free |
+| cornea.x, cornea.z | front vertex from the rotation centre | free |
+| stage.y, stage.z | direction of X | free |
+| cornea.y | 0 by the definition of O | fixed |
+| front.radius, front.conic, rear.radius, rear.conic, eye.thickness, eye.index | shape of the cornea | fixed. Free for a human eye |
+| rear.x, rear.y | offset of the rear surface | 0, fixed for the artificial eye. Free for a human eye |
+| rear.ade, rear.bde | tilt of the rear surface | 0, fixed. For a spherical surface it is the same effect as the offset (1 deg = 0.072 mm) |
+| zero.X Y Z V A T | offsets of a recording | 0, fixed |
+| eye.clear_radius | cornea edge, 7.0 mm | never free |
+
+3. Fixed: Canon lens, stop, sensor distance, pixels, camera roll (0.4598432158696951 deg).
+4. The C struct also has a tilt of the complete cornea on the eye. It is 0, has no name in `canon_rig.py`, and was not checked with CODE V.
+5. A from -25 to +25 deg separates the 15 free values (about 0.02 mm and 0.005 deg for 0.01 px noise, from the planner's Jacobian). With -5 to +5 deg the errors are about 0.1 mm and 0.05 deg: use priors. A rear offset of 0.01 mm moves P2 by up to 1.9 px, and a rig fit can hide it in the LED and camera values.
+
+### 25.4 Checks
+
+| Check | Limit | Result |
+|---|---|---|
+| CODE V, 19 stored poses with the new file, 97 rays for P1 and P2 | 1 nm | 2.5e-7 nm |
+| CODE V, new poses G1 to G4 (`Script\canon_general.py`), 776 rays | 1 nm | 3.1e-7 nm against Python, 3.6e-7 nm against C++ |
+| C++ against the stored CODE V rays, 64,874 for each spot | 1 nm, same class | 8.1e-7 nm, 0 differences |
+| C++ against `canon_seq.py`, 60 random rigs and poses for each spot | 1e-4 nm | 4.9e-7 nm |
+| Default parameters against the built-in lens | same bits | same bits |
+| Fit of made data, 15 values | 1e-6 | 4e-13 |
+
+G1 and G2 use all six eye movements. G3 also changes LEDs, camera, cornea shape and pivot. G4 has a rear offset and tilt.
+
+### 25.5 Next, one at a time, only with the permission of the user
+
+1. A fit to real data.
+2. Different curvature in x and y, for a human eye.
+3. A human eye study. The start values and priors need the literature.
+4. The faster algorithm (planner's prototype: about 0.04 ms for one spot, now about 1 ms).
+
+### 25.6 Fiber source
+
+`Script\led_spot.py` makes the pixel image: Thorlabs M850F3, 0.400 mm core, evenly bright, top hat `exp(-2 (x/w)^16)` with w at the 0.39 NA edge. The tip points from the LED position to the cornea vertex at A = 0, X = 0, and the fiber face is at a right angle to this direction. The source profile does not move the centroid by more than about 0.01 px, so the fit can use `centroid_mm`.
+
 ## 23. P2 forward trace in C++, Python binding, and handoff
 
 **Status: version 4, 2026-12-30. P2 is implemented and pushed.** The coordinator reported: commits `a513ec0` and `6b451c2` are on the branch `codev-finite-pupil`, with both built libraries. Gates 0 to 8a passed on the files of `a513ec0`. `6b451c2` changes only the Python binding and the test; for it, 23.5 has the result of a trial. The user asked for an immediate push, so it came before gate 8b, before the end of the code review, and before P1. 23.8 has the state of each step. P1 follows in a second push (Section 24).

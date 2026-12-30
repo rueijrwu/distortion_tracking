@@ -3,16 +3,18 @@
     python native/tests/check_canon.py [--library PATH] [--codev-only]
 
 1 Files     The reference files and the model file have the recorded hashes. The library names the same model.
-2 Lens      The built-in lens equals the model file bit for bit (parsed by Script/canon_p1.py and canon_p2.py).
+2 Lens      The built-in lens equals the model file bit for bit (read by Script/canon_seq.py).
 3 Rays      Every stored CODE V ray except the control rays: passed, outside the stop or invalid as in CODE V, and
             position within 1 nm.
 4 Spots     The CODE V pose table: chief ray, centroids and RMS diameter within 1 nm.
-5 Python    Other poses against the Python trace, which finds the chief ray in small steps.
+5 General   CODE V rays with all eye movements, other LEDs, camera and eye, and a rear offset and tilt, within 1 nm.
+            The parameters go through Script/canon_rig.py. Then random rigs and poses against Script/canon_seq.py.
 6 Faults    Four wrong lens numbers must fail check 3.
 7 Interface Larger angles, errors, repeatability, threads. Speed is only printed.
+8 Rig       The default parameters give the built-in lens bit for bit. A fit finds changed values again (needs SciPy).
 
 The default library is the tracked one in native/bin. Use --library to check a new build.
---codev-only leaves out checks 2 and 5. --write-lens writes native/src/canon_lens.inc from the model file.
+--codev-only leaves out check 2, the random part of 5, and 8. --write-lens writes native/src/canon_lens.inc from the model file.
 """
 import argparse
 import csv
@@ -36,6 +38,8 @@ SPOTS = {1: ("p1", "zoom Z1, field F2"), 2: ("p2", "zoom Z2, field F1")}
 NM = 1e6            # nm per mm
 CODEV_NM = 1.0      # limit against CODE V
 PYTHON_NM = 1e-4    # limit against Python
+OLD_MODEL = "8d652d880ca88fcbe7555df9b4cdfdca88733d8cad2e1db4bea530295f66e1d1"  # file of the 19 poses, Git commit 060014c
+S9_MM = 24.21582086309779  # help plane S9 of the old file, behind the first lens vertex. The stored rays have its crossings
 failed = []
 
 
@@ -51,23 +55,21 @@ def sha(path):
 
 # ---------------------------------------------------------------- the lens data and their one source
 def parsed(spot):
-    """The parsed model file as the values of the C struct, in the order of the struct."""
-    if spot == 1:
-        from canon_p1 import c
-    else:
-        import canon_p2 as c
-    data = MODEL.read_bytes()
-    if hashlib.sha256(data).hexdigest() != c.MODEL_SHA256:
-        raise SystemExit("The model file does not have the approved hash.")
-    m = c.parse_model(data.decode("ascii"))
-    if c.check_model_table(m):
-        raise SystemExit("The model file differs from the tables of Sections 22 and 24.")
-    index = np.ones(23)
-    index[[4, 5]] = m.n_eye
-    for k in c.GLASS_SURF:
-        index[k] = m.n[k]
-    clear = [m.cir.get(k, np.inf) for k in range(23)]
-    return c, m, [[m.xob, m.yob], m.thi, m.c, m.K, index, clear, m.xod, c.U_X, m.dec8[:3], m.dec8[3:]]
+    """The model file as the values of the C struct, in the order of the struct."""
+    from canon_seq import DEC, Model
+    m = Model(MODEL.read_bytes().decode("latin-1").replace("\r\n", "\n"), spot)
+    s = m.surf
+    place = lambda k: [s[k].dec["XDE"], s[k].dec["YDE"], s[k - 1].THI + s[k].dec["ZDE"]]
+    tilt = lambda k: [s[k].dec[n] for n in ("ADE", "BDE", "CDE")]
+    if (m.front, m.rear, m.out, m.label["CAM_F"], m.sensor, s[6].ret, s[1].THI) != (3, 4, 5, 7, 19, 1, 0) or any(s[2].dec.values()):
+        raise SystemExit("The model file does not have the surfaces of Section 25.")
+    new = [None, None, None, None, 3, 4, 5, None, None, None, *range(7, 20)]      # surface of the file for S0 to S22
+    column = lambda f, empty: [empty if k is None else f(k) for k in new]
+    thickness = column(lambda k: s[k].THI, 0.0)
+    thickness[8:10] = -S9_MM, S9_MM
+    clear = [m.surf[k].cir if k in (3, 4, 13) else np.inf for k in (q or 0 for q in new)]
+    return [[*m.led, -s[0].THI], place(3), tilt(3), [s[4].dec["XDE"], s[4].dec["YDE"]], tilt(4), place(7), tilt(7), thickness,
+            column(lambda k: s[k].c, 0.0), column(lambda k: s[k].K, 0.0), column(lambda k: m.index[k], 1.0), clear]
 
 
 def lens_text():
@@ -81,10 +83,10 @@ def lens_text():
              "// Source: codev_finite_pupil/p2_canon_model.seq. Glass indices at 850 nm: read from CODE V."]
     lens = []
     for spot, (_, where) in SPOTS.items():
-        c, _, values = parsed(spot)
+        values = parsed(spot)
         lens += [f"    {{sizeof(p2f_canon_lens), {spot},  // P{spot}: {where}",
                  *("     " + group(v) + "," for v in values[:-1]), "     " + group(values[-1]) + "},"]
-    lines += [f'constexpr char kModelSha256[] = "{c.MODEL_SHA256}";', "constexpr p2f_canon_lens kLens[] = {", *lens, "};"]
+    lines += [f'constexpr char kModelSha256[] = "{sha(MODEL)}";', "constexpr p2f_canon_lens kLens[] = {", *lens, "};"]
     return "\n".join(lines) + "\n"
 
 
@@ -123,15 +125,16 @@ def check_spot(spot, args):
     model = CanonModel(spot, args.library)
     print(f"P{spot} ({where}), {model.library}")
     gates = [json.loads((REFERENCE / f"{name}_{g}.json").read_text()) for g in ("G1", "G2")]
-    check("1 the library, the model file and the CODE V gates name one model",
-          {model.model_sha256} == {sha(MODEL), *(g["model"] for g in gates)} and all(g["result"] == "PASS" for g in gates))
+    general = json.loads((REFERENCE / "general.json").read_text())
+    check("1 the library, the model file and the CODE V run name one model",
+          model.model_sha256 == sha(MODEL) == general["model_sha256"] and {g["model"] for g in gates} == {OLD_MODEL}
+          and all(g["result"] == "PASS" for g in (*gates, general)))
     poses, rays = reference(name)
 
     if not args.codev_only:
-        c, m, values = parsed(spot)
         ours = [getattr(model.lens, f[0]) for f in model.lens._fields_[2:]]
         check("2 the built-in lens equals the model file bit for bit",
-              all(np.array_equal(np.array(a), np.array(b)) for a, b in zip(ours, values)))
+              all(np.array_equal(np.array(a), np.array(b)) for a, b in zip(ours, parsed(spot), strict=True)))
         check("2 the glass indices are the values read from CODE V",
               all(model.lens.index[int(k)] == float(v) for k, v in gates[0]["indices"].items()))
 
@@ -148,15 +151,13 @@ def check_spot(spot, args):
     error["rms_diameter_mm"] = np.abs(r["rms_diameter_mm"] * 1e3 - table["rms_d_um"]).max() * 1e3
     solid = np.abs(r["solid_angle_sr"] / table["omega_sr"] - 1).max()
     ring = all(q["method"] == "ring" for q in poses.values())
-    check("4 CODE V pose table", ring and max(error.values()) <= CODEV_NM and solid <= 1e-6 and r["validated"].all(),
+    check("4 CODE V pose table", ring and max(error.values()) <= CODEV_NM and solid <= 1e-6,
           f"{len(pose)} poses, " + ", ".join(f"{k} {v:.1e} nm" for k, v in error.items()) + f", solid angle {solid:.1e}")
 
-    ratio = ""
-    if not args.codev_only:
-        ratio = check_python(model, c, m)
+    check_general(spot, args)
 
     for label, change in (("camera roll with the other sign", lambda q: q.camera_tilt_deg.__setitem__(2, -q.camera_tilt_deg[2])),
-                          ("S9 = 25.37241481075184", lambda q: q.thickness_mm.__setitem__(9, 25.37241481075184)),
+                          ("camera 0.001 mm to the side", lambda q: q.camera_mm.__setitem__(1, q.camera_mm[1] + 1e-3)),
                           ("one glass index + 1e-6", lambda q: q.index.__setitem__(20, q.index[20] + 1e-6)),
                           ("conic of the cornea = 0", lambda q: q.conic.__setitem__(slice(None), [0] * 23))):
         wrong = CanonModel(spot, args.library)
@@ -164,41 +165,94 @@ def check_spot(spot, args):
         _, kinds, worst = compare_rays(wrong, poses, rays, SURFACES)
         check("6 fault is found: " + label, kinds > 0 or worst > CODEV_NM, f"{kinds} classes, largest {worst:.1e} nm")
 
-    check_interface(model, CanonModel(spot, args.library), ratio)
+    check_interface(model, CanonModel(spot, args.library))
 
 
-def check_python(model, c, m):
-    """Spots at 126 poses. The Python chief ray uses its own small steps."""
-    worst, solid, seconds = np.zeros(6), 0.0, 0.0
-    uv, w = c.ring_set(6, 16)
-    grid = [(a, x) for a in np.arange(-25, 25.1, 2.5) for x in np.arange(-1.5, 1.01, 0.5)]
-    for a, x in grid:
-        start = time.perf_counter()
-        s3, t0 = c.pose_s3(a, x), c.chief_ray(m, a, x)
-        t = c.aim_from(m, s3, uv * c.R_STOP, t0)
-        tr = c.trace(m, s3, np.vstack([t0, t]))
-        seconds += time.perf_counter() - start
-        _, jac = c.value_jac(m, s3, t, "s16")
-        light = w * c.solid(t) / np.abs(np.linalg.det(jac))
-        xy = tr.pos[22][:, :2]
-        centre, width = c.moments(xy[1:], w)
-        flux, _ = c.moments(xy[1:], light)
-        r, (aimed, weight) = model.spots(a, x), model.aim(a, x, uv * c.R_STOP)
-        eye = [np.hypot(*tr.pos[k][1:, :2].T).max() for k in (4, 5, 6)]
-        worst = np.maximum(worst, [np.abs(r["chief_mm"] - xy[0]).max() * NM, np.abs(r["centroid_mm"] - centre).max() * NM,
-                                   np.abs(r["flux_centroid_mm"] - flux).max() * NM, abs(r["rms_diameter_mm"] * 1e3 - width) * 1e3,
-                                   np.abs(r["eye_radius_mm"] - eye).max() * NM, max(np.abs(r["launch"] - t0).max(), np.abs(aimed - t).max()) * NM])
-        solid = max(solid, abs(r["solid_angle_sr"] / (np.pi * c.R_STOP ** 2 * light.sum()) - 1), np.abs(weight / (light / w) - 1).max())
-        if tr.rt.any():
-            worst[:] = np.inf
-    check("5 Python, spots at other poses", worst.max() <= PYTHON_NM and solid <= 1e-9,
-          f"{len(grid)} poses, chief {worst[0]:.1e}, centroid {worst[1]:.1e}, flux {worst[2]:.1e}, RMS {worst[3]:.1e}, eye radius {worst[4]:.1e} nm, launch {worst[5]:.1e} (1e-6), "
-          f"solid angle {solid:.1e}")
-
-    return f"Python {seconds / len(grid) * 1e3:.0f} ms, "
+GENERAL = {  # the new poses of Script/canon_general.py: eye pose X' Y' Z' V A T from O, and the parameters of canon_rig.py
+    "G1": ((0.8, 0.6, -1.2, 8, 10, 15), {}),
+    "G2": ((-1.2, -0.7, 1.5, -9, -12, -20), {}),
+    "G3": ((0.5, -0.4, -0.6, 4, -5, -10), {
+        "led1.x": 0.2, "led1.y": -9.2, "led1.z": -39.5, "led2.x": 0.1, "led2.y": 11.9, "led2.z": -38.0, "camera.x": -69.5, "camera.y": 0.4,
+        "camera.z": -63.9, "camera.ade": -0.55, "camera.bde": -53.2, "cornea.x": -0.4, "cornea.y": 0.2, "cornea.z": -13.6, "front.radius": 7.7,
+        "front.conic": -0.35, "rear.radius": 4.5, "rear.conic": -0.1, "eye.thickness": 0.5}),
+    "G4": ((-0.5, 0.5, 0.8, -6, 8, 12), {
+        "rear.radius": 6.5, "rear.conic": -0.3, "rear.x": 0.12, "rear.y": -0.08, "rear.ade": 1.5, "rear.bde": -2.0})}
 
 
-def check_interface(model, changed, ratio):
+def set_file(m, rig, spot, pose):
+    """The parameters of canon_rig.py as values of the CODE V file."""
+    p = rig.p
+    for n, v in zip(("XDE", "YDE", "ZDE", "ADE", "BDE", "CDE"), pose):
+        m.set(f"{n} S2", v)
+    m.led[:], m.surf[0].THI = [p[f"led{spot}.x"], p[f"led{spot}.y"]], -p[f"led{spot}.z"]
+    for n, v in {"XDE S7": "camera.x", "YDE S7": "camera.y", "THI S6": "camera.z", "ADE S7": "camera.ade", "BDE S7": "camera.bde", "XDE S3": "cornea.x",
+                 "YDE S3": "cornea.y", "THI S2": "cornea.z", "RDY S3": "front.radius", "K S3": "front.conic", "RDY S4 Z2": "rear.radius",
+                 "K S4 Z2": "rear.conic", "THI S3 Z2": "eye.thickness", "XDE S4 Z2": "rear.x", "YDE S4 Z2": "rear.y", "ADE S4 Z2": "rear.ade",
+                 "BDE S4 Z2": "rear.bde"}.items():
+        m.set(n, p[v])
+    m.surf[4].kind = "DAR"
+    return m
+
+
+def check_general(spot, args):
+    from canon_native import SURFACES
+    from canon_rig import Rig
+    from canon_seq import Model
+    with open(REFERENCE / "general_rays.csv", newline="") as f:
+        table = [r for r in csv.DictReader(f) if r["spot"] == str(spot)]
+    places = [SURFACES.index(k) for k in (4, 5, 6, 16, 22)]
+
+    def model(rig):
+        m = rig.model(spot, args.library)
+        m.stage_axis = (1.0, 0.0, 0.0)                      # these poses give the place of the eye along x, y and z
+        return m
+    n, worst, bad = 0, 0.0, 0
+    for name, ((x, y, z, v, a, t), change) in GENERAL.items():
+        rows = [r for r in table if r["case"] == name]
+        state, kind = model(Rig(change)).trace(a, x, [[float(r["tx"]), float(r["ty"])] for r in rows], Y=y, Z=z, V=v, T=t)
+        want = np.array([[float(r[f"{q}{k}"]) for k in (3, 4, 5, 13, 19) for q in "xy"] for r in rows])
+        n, bad = n + len(rows), bad + int(np.isin(kind, (0, -16), invert=True).sum())
+        worst = max(worst, np.nanmax(np.abs(state[:, places, :2].reshape(len(rows), -1) - want)) * NM)
+    check("5 CODE V rays with the new freedoms", n == 4 * 97 and bad == 0 and worst <= CODEV_NM, f"{n} rays, largest {worst:.1e} nm")
+    if args.codev_only:
+        return
+    rng, text, worst, count = np.random.default_rng(spot), MODEL.read_bytes().decode("latin-1").replace("\r\n", "\n"), 0.0, 0
+    size = {"led": 0.5, "camera": 0.5, "cornea": 0.3, "front": 0.1, "rear": 0.1, "eye": 0.0}
+    for _ in range(60):
+        rig = Rig()
+        rig.set({k: v + rng.uniform(-1, 1) * size.get(k.split(".")[0].rstrip("12"), 0) for k, v in rig.p.items()})
+        rig.set({"eye.thickness": rng.uniform(0.45, 0.65), "eye.index": rig.p["eye.index"]})
+        x, y, z, v, a, t = pose = rng.uniform(-1, 1, 6) * (1, 1, 1, 10, 20, 20)
+        m, more = model(rig), dict(Y=y, Z=z, V=v, T=t)
+        r = m.spots(a, x, **more)
+        if r["status"]:
+            continue
+        launch = np.vstack([r["launch"], m.aim(a, x, [[1.2, 0], [0, 1.2], [-1.2, 0], [0, -1.2]], **more)[0]])
+        ours, theirs = m.trace(a, x, launch, **more)[0][:, places, :2], set_file(Model(text, spot), rig, spot, pose).trace(launch)[:, [3, 4, 5, 13, 19], :2]
+        count, worst = count + 1, max(worst, np.abs(ours - theirs).max() * NM)
+    check("5 random rigs and poses against Python", count >= 30 and worst <= PYTHON_NM, f"{count} poses, largest {worst:.1e} nm")
+
+
+def check_rig(args):
+    from canon_native import CanonModel
+    from canon_rig import RIG, Rig, fit
+    print("Rig (P1 and P2 together)")
+    check("8 the default parameters give the built-in lens bit for bit",
+          all(bytes(Rig().model(s, args.library).lens) == bytes(CanonModel(s, args.library).lens) for s in SPOTS))
+    try:
+        import scipy.optimize  # noqa: F401
+    except ImportError:
+        print("  ----  8 the fit was not checked: SciPy is not installed")
+        return
+    rng = np.random.default_rng(3)
+    true = Rig({n: Rig().p[n] + rng.uniform(-1, 1) * (0.002 if n.startswith("stage") else 0.2) for n in RIG})
+    a, x = (q.ravel() for q in np.meshgrid(np.linspace(-25, 25, 11), [-1.5, 0.0, 1.0]))
+    r = fit(Rig(), true.pixels(a, x), RIG, A=a, X=x)
+    error = max(abs(r["values"][n] - true.p[n]) for n in RIG)
+    check("8 a fit of made data finds the changed values", r["converged"] and error < 1e-6, f"{len(RIG)} values, largest error {error:.1e}")
+
+
+def check_interface(model, changed):
     rng = np.random.default_rng(1)
     a, x = rng.uniform(-25, 25, 2000), rng.uniform(-1.5, 1, 2000)
     start = time.perf_counter()
@@ -223,7 +277,7 @@ def check_interface(model, changed, ratio):
     good = np.isin(kind, (0, -16))                          # the other rays are invalid
     check("7 an invalid ray and a pose without a complete spot give only NaN",
           good.any() and not good.all() and np.isfinite(fan[good]).all() and np.isnan(fan[~good]).all()
-          and all(q["status"] == 4 and q["validated"] == 0 and all(np.isnan(q[n]).all() for n in q.dtype.names[:-2]) for q in (lost, part))
+          and all(q["status"] == 4 and all(np.isnan(q[n]).all() for n in q.dtype.names[:-2]) for q in (lost, part))
           and all(np.isnan(v).all() for v in model.aim(0, 0, [[30, 0]])))
     changed.lens.struct_size = 1
     check("7 a wrong struct size and an unknown spot are refused",
@@ -237,7 +291,7 @@ def check_interface(model, changed, ratio):
           and np.array_equal(model.aim(5, 0.3, np.asfortranarray(xy))[0], t))
     check("7 aim and trace refuse more than one pose", all(raises(TypeError, lambda: f([0.5, 0.5], [0.3, 0.3], v)) for f, v in ((model.aim, xy), (model.trace, t))))
     check("7 aimed rays cross the stop at the given points", np.abs(state[:, 10, :2] - xy).max() < 1e-10 and not k.any() and (weight > 0).all())
-    print(f"  Time per pose: {ratio}C++ {seconds / 2000 * 1e3:.2f} ms")
+    print(f"  Time per pose: C++ {seconds / 2000 * 1e3:.2f} ms")
 
 
 def main():
@@ -267,6 +321,8 @@ def main():
             check_spot(spot, args)
         except (RuntimeError, ValueError) as error:
             check(f"P{spot}: the checks ran to the end", False, str(error))
+    if not args.codev_only:
+        check_rig(args)
     print(f"{'FAIL: ' + '; '.join(failed) if failed else 'PASS'}")
     return bool(failed)
 

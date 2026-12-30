@@ -2,6 +2,23 @@
 
 **Current handoff, 2026-11-16: goal closed; FL is the accepted default and F/quadratic is the fallback or future option.** The user accepts approximately 1 arcmin FL gaze error. Current theory is [P4_MODEL.md](P4_MODEL.md), procedures/constants/results are [P4_IMPLEMENTATION.md](P4_IMPLEMENTATION.md), and the current documentation contract is `CURRENT_PLAN.md` Section 17. The dated closure at the end records the completed comparison and distinguishes the unchanged strict `CLOSE: F` verdict from this later user acceptance. Earlier model/status/protocol statements below are historical unless explicitly restated in that closure.
 
+## 2026-12-30: General forward model with one origin, checked with CODE V (XIMEA)
+
+**Result.** The user gave the CODE V file one origin, the centre of the eye rotation. The new file gives the same spots as the old one, and the new freedoms agree with CODE V. The file is `p2_canon_model.seq` (SHA-256 starts `76e737e7`), the script is `Script\canon_general.py`, and the plan is `CURRENT_PLAN.md` Section 25.
+
+| CODE V check, P1 and P2 | Rays | Largest difference (nm) |
+|---|---:|---:|
+| 19 stored poses, new file | 3,686 | 2.5e-7 |
+| G1, G2: all six eye movements | 388 | 3.1e-7 |
+| G3: other LEDs, camera, cornea shape and pivot | 194 | 2.4e-7 |
+| G4: rear cornea offset and tilt | 194 | 2.2e-7 |
+
+No ray was lost. The limit was 1 nm. The C++ library agrees with these rays within 3.6e-7 nm, and with the 64,874 stored rays of each spot within 8.1e-7 nm. The fit finds 15 changed values again from made data. It was not used on real data.
+
+**Spot image with the fiber source** (0.400 mm core, top hat, fitted positions, A = 0, X = 0; `Script\led_spot.py`). Gaussian sigma x, y: P1 2.74, 3.33 px and P2 1.83, 1.94 px. The recorded means are 3.04, 3.35 px and 2.21, 2.21 px. Nothing was fitted. The diffraction part is an approximation.
+
+**Origin values (mm).** LED P1 -0.135, -9.589, -38.994. LED P2 -0.010, 11.561, -38.380. Cornea vertex -0.684, 0, -14.191. First lens vertex -69.890, 0.057, -63.340, direction to the eye 0.80494, -0.00155, 0.59335.
+
 ## 2026-12-30: P1 forward model with the full Canon lens, validated against CODE V (XIMEA)
 
 **Result.** P1 (zoom Z1, field F2) agrees with CODE V at the same 19 poses as P2. The run used the same model file and S9 = 24.21582086309779 mm. The script is `Script\canon_p1.py` (SHA-256 starts `20add0e9`). The plan is `CURRENT_PLAN.md` Section 24.
