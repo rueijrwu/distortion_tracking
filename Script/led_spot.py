@@ -32,7 +32,7 @@ def far_field(theta_deg):               # I(angle to the fiber axis): top hat, T
 
 def tip_axis(model):
     """Unit vector from the fitted LED position to the cornea vertex at A = 0, X = 0. The fiber tip points along it."""
-    v = np.array(model.lens.cornea_mm) - np.array(model.lens.led_mm)
+    v = model.pose(0.0)[:3] + np.array(model.lens.cornea_mm) - np.array(model.lens.led_mm)
     return v / np.linalg.norm(v)
 
 

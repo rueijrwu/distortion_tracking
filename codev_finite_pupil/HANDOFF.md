@@ -1,19 +1,19 @@
 # Handoff for the Artificial-Eye Purkinje Optical Bench
 
-**Last updated** 2026-12-30 · **Windows workspace** `codev_finite_pupil` · **Linux workspace** `/home/aplab/p2`
+**Last updated** 2027-01-01 · **Windows workspace** `codev_finite_pupil` · **Linux workspace** `/home/aplab/p2`
 
 ## 1. Current goal and status
 
 **Goal:** find how much of the measured X-dependent gaze error (0.504 arcmin RMS) comes from the finite aperture and the real Canon lens.
 
-| Part | Status, 2026-12-30 |
+| Part | Status, 2027-01-01 |
 |---|---|
 | P1 and P2 with the full Canon lens, Python trace against CODE V | Both validated at the same 19 poses, about 64,900 rays each |
 | P1 and P2 in C++ | All gates passed on the Windows PC. The independent Opus review accepted the forward model |
-| General model: one origin, six eye movements, all rig and eye values configurable | Checked with CODE V at four new poses. The fit passed on made data only, not yet on real data |
+| General model: one origin, six eye movements, both LEDs for P1 and P2, all rig and eye values configurable | Checked with CODE V for the four combinations of LED and reflection. The fit passed on made data only, not yet on real data |
 | X-leakage test with P1 and P2 | **Next step, on the other rig.** Both spots are in the library |
 
-Results: [Record.md](../Record.md), entry 2026-12-30. Plan and definitions: [CURRENT_PLAN.md](../CURRENT_PLAN.md), Section 25 (present model) and Sections 22 to 24 (first validation). Facts for the leakage test: Section 23.9.
+Results: [Record.md](../Record.md), entries 2027-01-01 and 2026-12-30. Plan and definitions: [CURRENT_PLAN.md](../CURRENT_PLAN.md), Section 25 (present model) and Sections 22 to 24 (first validation). Facts for the leakage test: Section 23.9.
 
 ## 1a. Use the C++ library on the other rig
 
@@ -55,23 +55,27 @@ r = fit(Rig(), measured_px, RIG, A=A, X=X)       # RIG: the 15 default free valu
 r["rig"], r["sigma"], r["weakest"], r["blocked"]
 ```
 
-Start a fit from the present values. With A from −5 to +5 deg only, give priors, because the positions do not separate all 15 values well. The names and the reference point are in [CURRENT_PLAN.md](../CURRENT_PLAN.md), Section 25.
+Start a fit from the present values. With A from −5 to +5 deg only, give priors, because the positions do not separate all 15 values well. Since 2027-01-01 the positions are from the line of the cornea vertex: LED x and camera x are 0.68363 mm larger than in commit `74b78b4`, and `pivot.x` replaces `cornea.x`. The names and the reference point are in [CURRENT_PLAN.md](../CURRENT_PLAN.md), Section 25.
 
 `chief_mm` is the chief ray. `centroid_mm` is the mean over the full stop. `rms_diameter_mm` is the spot size. `aim()` and `trace()` give single rays for a spot diagram, for one pose per call. A ray that misses the cornea, is blocked by it, is lost, or goes away from the camera is invalid: its class is not 0 and all its values are NaN. Class −16 is a ray outside the camera stop. Its positions are right, but it is not light on the sensor.
 
-**Range.** The model has no angle limit. Only the cornea edge (7.0 mm radius), the lens and the stop limit the light. For X from −1.5 to +1.0 mm, P1 works from about −70 to +26 deg and P2 from at least −90 to +70 deg. If a part of the spot is blocked, `spots()` gives status 4 and NaN. `trace()` still gives the single rays. The option `allow_unvalidated` does not exist any more.
+**Range.** The model has no angle limit. Only the cornea edges (front 6.0 mm radius, rear 4.14 mm radius), the lens and the stop limit the light. For X from −1.5 to +1.0 mm, P1 works from about −60 to +17 deg and P2 from about −92 to +56 deg. Before 2027-01-01 the front edge was 7.0 mm and P1 worked to +26 deg. To change an edge, use `front.clear_radius` or `rear.clear_radius` in `canon_rig.py`. If a part of the spot is blocked, `spots()` gives status 4 and NaN. `trace()` still gives the single rays.
 
-**Comparison with CODE V.** The 19 poses have A from −25 to +25 deg and X from −1.5 to +1.0 mm, 850 nm. Four more poses use vertical angle, torsion, Y, Z, other LED, camera and cornea values, and a rear cornea offset and tilt. The equations are the same at every pose. The field `validated` does not exist any more. The check covers the calculation. It does not show that the prescription matches the real camera. From A = +12.5 deg on, the P1 rays hit the cornea about 5 to 7 mm from its centre. The staged plan assumes a clear radius of 4.10 to 4.50 mm for the real eye, so there the P1 result may not describe the real eye.
+**Other LED.** P1 uses the lower LED (LED1) and P2 the upper LED (LED2). `rig.pixels(A, X, leds=(2, 1))` gives P1 from LED2 and P2 from LED1.
+
+**Comparison with CODE V.** P1 and P2, each from both LEDs, at 19 poses with A from −25 to +25 deg and X from −1.5 to +1.0 mm, 850 nm. Six more cases use vertical angle, torsion, Y, Z, other LED, camera and cornea values, a rear cornea offset and tilt, and the cornea edge. The equations are the same at every pose. The check covers the calculation. It does not show that the prescription matches the real camera. From A = +12.5 deg on, the P1 rays hit the cornea about 5 mm or more from its centre.
 
 ## 1b. The CODE V model
 
-[p2_canon_model.seq](p2_canon_model.seq), made by the user on 2026-12-30, SHA-256 `76e737e75cb4ae0c6ef56d6350b61f8416b1e99557860e3c548d47c6241134a5`. Do not edit it without the permission of the user. A changed byte needs a new check.
+[p2_canon_model.seq](p2_canon_model.seq), structure by the user, 2027-01-01, SHA-256 `738b34965b95d2df5c15b0aed15d18aab2409cf4a0dac0f6af077d7497664e46`. Do not edit it without the permission of the user. A changed byte needs a new check.
 
-- **Reference:** S1 is the centre of the eye rotation at X = 0. S2 holds the eye movement. S7 is the first lens vertex. A change of the eye does not move the LEDs or the camera. For a stage movement X, S2 needs XDE = 0.99928 X, YDE = 0.00111 X and ZDE = −0.03793 X.
-- **Spots:** P1 is Z1/F2 (lower LED). P2 is Z2/F1 (upper LED). Use these pairs, because the two zooms have different source depths.
-- **EPD** is zoomed: 0.158885 mm (Z1) and 0.0701085 mm (Z2). `SET VIG` gives factors at every pose. EPD and factors only set the CODE V ray sampling. The real aperture is the stop S13, `CIR 1.28879093963221` mm radius.
+- **Zooms:** Z1 is P1 from LED1 (lower), Z2 is P1 from LED2 (upper), Z3 is P2 from LED1, Z4 is P2 from LED2. There is one source on the axis.
+- **LED:** S1 holds its place from S2 (XOD, YOD, THI S1) and its direction (ADE, BDE, with the other sign). To move the LED in x, change XOD and give XDE the opposite value; the same for y.
+- **Reference:** S2 is the origin. The front cornea vertex at A = 0, X = 0 is at x = y = 0, z = −14.191 mm. The LED x and y are the values of the bench table. S3 holds the eye movement; its XOD 0.68363 mm is the fitted rotation axis of A. Only S1, S3 and S8 have a decenter. S7 returns to S2. S8 is the first lens vertex. For a stage movement X, S3 needs XDE = 0.99928 X, YDE = 0.00111 X and ZDE = −0.03793 X.
+- **Chief ray:** the `CRA` lines in the file are for A = 0, X = 0. For another pose, run `python Script/canon_seq.py --A -25 --X 0` and give CODE V the lines that it prints. With the lines for A = 0, CODE V can fail or find a false ray.
+- **EPD** is zoomed: 0.158885 mm (P1) and 0.0701085 mm (P2). `SET VIG` gives factors at every pose. EPD and factors only set the CODE V ray sampling. The real aperture is the stop S14, `CIR 1.28879093963221` mm radius.
 - **Camera distance:** the first lens vertex is 84.88 mm from the cornea vertex at A = 0, X = 0. The old file gave this distance with S9 = 24.21582086309779 mm.
-- **S18** (last lens surface to the sensor) is −81.143489653 mm, chosen to match the fitted angular scale. The standalone prescription gives −80.768879473 mm.
+- **S19** (last lens surface to the sensor) is −81.143489653 mm, chosen to match the fitted angular scale. The standalone prescription gives −80.768879473 mm.
 - **P2 at A = 0, X = 0:** chief ray −0.123625306733, −0.725958406701 mm; centroid −0.123726785, −0.726079786 mm; RMS diameter 7.83 µm.
 - **P1 at A = 0, X = 0:** chief ray 0.849187975, 1.097118915 mm; centroid 0.849230597, 1.097316238 mm; RMS diameter 20.38 µm.
 - [canon_p1.py](../Script/canon_p1.py) and [canon_p2.py](../Script/canon_p2.py) are the first validation records. They read only the old model file (Git commit `060014c`). [canon_general.py](../Script/canon_general.py) checks the present file. These scripts need CODE V and start their own session. Close other CODE V sessions before a run.

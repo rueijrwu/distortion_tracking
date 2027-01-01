@@ -29,7 +29,7 @@ Project-specific facts for DistortionTracking. Agent workflow rules live in `CLA
 - The [C++ shared library and Python binding](native/README.md) expose prediction, pose estimation and the sensitivity matrix. Run `python Script/p2_finite.py benchmark --frames 2048` to measure end-to-end calls from Python with centroids supplied in memory.
 - `Script/canon_native.py` is the thin binding of the Canon trace in the C++ library. `python Script/canon_native.py grid` writes a table over A −25 to +25 deg and X −1.5 to +1.0 mm.
 - `Script/canon_rig.py` holds the named parameters of the rig and the eye, for a changed setup or a fit. `Script/led_spot.py` makes the pixel image for the fiber source.
-- `Script/canon_general.py` checks the present CODE V file. `Script/canon_seq.py` is its independent reader and trace.
+- `Script/canon_general.py` checks the present CODE V file. `Script/canon_seq.py` is its independent reader and trace, and prints the `CRA` lines for a pose.
 - `python native/tests/check_canon.py` checks the library against the stored CODE V rays. It needs no build and no CODE V. Run it after each pull or source change.
 - `Script/canon_p1.py` and `Script/canon_p2.py` are the CODE V validation records. Do not change them: their hashes are part of the gate results. They read only the old model file (Git commit `060014c`).
 - To list or replay historical finite experiments, use `python Script/finite_studies --list` or `python Script/finite_studies STUDY [original arguments]`. The protected P4 scripts from the earlier handoff remain separate.

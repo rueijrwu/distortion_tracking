@@ -52,7 +52,8 @@ def _pairs(values):
 
 
 class CanonModel:
-    """One spot of the rig. .lens holds the lens data, .stage_axis the direction of X, .zero six offsets (X, Y, Z, V, A, T)."""
+    """One spot of the rig. .lens holds the lens data, .stage_axis the direction of X, .pivot the rotation
+    axes (x, y from O), .zero six offsets (X, Y, Z, V, A, T)."""
 
     def __init__(self, spot=2, library=None):
         self.library = library_path(library)
@@ -69,12 +70,13 @@ class CanonModel:
         if dll.p2f_canon_default_lens(spot, self.lens) != 0:
             raise ValueError(f"The library has no built-in lens for spot P{spot}.")
         self.stage_axis, self.zero = STAGE_AXIS, (0.0,) * 6
+        self.pivot = -self.lens.cornea_mm[0], -self.lens.cornea_mm[1]   # the axes of the eye rotation, from O
 
     def pose(self, A, X=0.0, Y=0.0, Z=0.0, V=0.0, T=0.0):
         """The six numbers of the library: x, y, z of the rotation centre from O, then ADE, BDE, CDE of the eye."""
         x, y, z, v, a, t = np.broadcast_arrays(*(np.asarray(q, float) + z0 for q, z0 in zip((X, Y, Z, V, A, T), self.zero)))
         u = self.stage_axis
-        return np.ascontiguousarray(np.stack([x * u[0], x * u[1] + y, x * u[2] + z, v, a, t], -1))
+        return np.ascontiguousarray(np.stack([x * u[0] + self.pivot[0], x * u[1] + y + self.pivot[1], x * u[2] + z, v, a, t], -1))
 
     @staticmethod
     def _check(status):
@@ -111,7 +113,8 @@ class CanonModel:
 
 
 def grid(spot, da, dx):
-    """Table over the range of the recordings. Read it between the points with a cubic spline in A and X."""
+    """Table over the range of the recordings. Read it between the points with a cubic spline in A and X.
+    P1 is NaN from about A = +17 deg, where the cornea edge blocks light: give the spline only the rows without NaN."""
     na, nx = round(50 / da), round(2.5 / dx)
     if min(na, nx) < 1 or abs(na * da - 50) > 1e-9 or abs(nx * dx - 2.5) > 1e-9:
         raise SystemExit("The step in A must divide 50 deg, and the step in X must divide 2.5 mm.")

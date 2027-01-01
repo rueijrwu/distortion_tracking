@@ -6,27 +6,39 @@ This section replaces the lens struct, the pose and the "validated" rules of Sec
 
 ### 25.1 Reference O
 
-1. O is the centre of the eye rotation at X = 0. It is fixed on the bench. All bodies have their place from O.
-2. y is the rotation axis of A, up. y = 0 is the height of the front cornea vertex.
+1. O (S2) is fixed on the bench. All bodies have their place from O. The front cornea vertex at A = 0, X = 0 is at x = y = 0, z = -14.191 mm.
+2. y is up and parallel to the rotation axis of A. This axis is 0.684 mm beside O, at x = +0.68363 mm (fitted).
 3. z is parallel to the eye axis at A = 0, from the LEDs into the eye. x = y cross z. The camera is on the -x side.
 4. Place of a body: `v_parent = origin + Rx(-ADE) * Ry(-BDE) * Rz(+CDE) * v_local` (CODE V signs).
 
 ### 25.2 The CODE V file
 
-`codev_finite_pupil\p2_canon_model.seq`, SHA-256 `76e737e75cb4ae0c6ef56d6350b61f8416b1e99557860e3c548d47c6241134a5`. The user made the structure. The old file is in Git at commit `060014c`; `canon_p1.py` and `canon_p2.py` read only that file.
+`codev_finite_pupil\p2_canon_model.seq`, SHA-256 `738b34965b95d2df5c15b0aed15d18aab2409cf4a0dac0f6af077d7497664e46` (2027-01-01). The user made the structure. One source is on the axis, because a field cannot rotate. The zooms select the reflection and the LED:
+
+| Zoom | Title | Light |
+|---|---|---|
+| Z1 | P11 | P1 from LED1 (lower) |
+| Z2 | P12 | P1 from LED2 (upper) |
+| Z3 | P21 | P2 from LED1 |
+| Z4 | P22 | P2 from LED2 |
 
 | Surface | Body | Values |
 |---|---|---|
-| S0 | LED | XOB, YOB, THI S0 (from the LED to O) |
-| S1 | O | plane |
-| S2 | eye | XDE, YDE, ZDE, ADE, BDE, CDE: the pose. THI S2 = cornea.z |
-| S3 | front cornea | XDE = cornea.x. P1 reflects here |
-| S4 | rear cornea | P2 reflects here. Offset and tilt with `DAR S4` (not in the file, because they are 0) |
-| S5 | front cornea, way out | |
-| S6 | return to S1 | THI S6 = camera.z |
-| S7 to S19 | Canon lens, stop S13, sensor S19 | S7: first lens vertex, XDE, YDE, ADE, BDE, CDE. The rest never changes |
+| S0 | source, at the fiber tip | on the axis, THI 0 |
+| S1 | source place and direction | place from S2: XOD, YOD, and THI S1 = -z. XDE = -XOD and YDE = -YOD, so a turn of S1 does not move the source. Direction (to the vertex): ADE, BDE with the other sign. All zoomed and independent |
+| S2 | O | no decenter |
+| S3 | eye | XDE, YDE, ZDE, ADE, BDE, CDE: the pose. XOD 0.68363: the rotation axis of A. THI S3 = cornea.z |
+| S4 | front cornea | no decenter. Edge 6.0 mm radius. P1 reflects here |
+| S5 | rear cornea | no decenter in the file. P2 reflects here. Edge 4.14 mm radius in Z3 and Z4. Offset and tilt with `DAR S5` (not in the file, because they are 0) |
+| S6 | front cornea, way out | no edge |
+| S7 | return to S2 | THI S7 = camera.z |
+| S8 to S20 | Canon lens, stop S14, sensor S20 | S8: first lens vertex, XDE, YDE, ADE, BDE, CDE. The rest never changes |
 
-P1 is Z1/F2. P2 is Z2/F1. The C++ code keeps its internal numbers: S4, S5, S6 are S3, S4, S5 of the file, and S10 to S22 are S7 to S19. Its S9 is a help plane, 24.21582086309779 mm behind the first lens vertex. It is not a parameter.
+Only S1, S3 and S8 are basic decenters, and S7 is a return (rule of the user). There is no reverse decenter.
+
+`CRA` gives the start of the chief-ray search. The values in the file are for A = 0, X = 0. At another pose CODE V can fail or find a false ray (Z2 at A = -25 deg). `python Script\canon_seq.py --A -25 --X 0` prints the lines for that pose. Explicit rays (`RAYSIN`) do not need them.
+
+The C++ code keeps its internal numbers: S4, S5, S6 are the same, and S10 to S22 are S8 to S20 of the file. Its S9 is a help plane, 24.21582086309779 mm behind the first lens vertex. It is not a parameter. Earlier files are in Git: `060014c` (read by `canon_p1.py` and `canon_p2.py`) and `74b78b4`.
 
 ### 25.3 Pose and parameters
 
@@ -35,16 +47,16 @@ P1 is Z1/F2. P2 is Z2/F1. The C++ code keeps its internal numbers: S4, S5, S6 ar
 
 | Name | Meaning | Default in a rig fit |
 |---|---|---|
-| led1.x y z, led2.x y z | fiber tips of P1 and P2 | free |
+| led1.x y z, led2.x y z | fiber tips LED1 (lower) and LED2 (upper). P1 uses LED1 and P2 uses LED2, or select with `leds=(2, 1)` | free |
 | camera.x y z, camera.ade, camera.bde | first lens vertex and lens normal | free |
-| cornea.x, cornea.z | front vertex from the rotation centre | free |
+| pivot.x, cornea.z | rotation axis of A beside O; front vertex in front of O | free |
 | stage.y, stage.z | direction of X | free |
-| cornea.y | 0 by the definition of O | fixed |
+| pivot.y | axis of V above O | 0, fixed |
 | front.radius, front.conic, rear.radius, rear.conic, eye.thickness, eye.index | shape of the cornea | fixed. Free for a human eye |
 | rear.x, rear.y | offset of the rear surface | 0, fixed for the artificial eye. Free for a human eye |
 | rear.ade, rear.bde | tilt of the rear surface | 0, fixed. For a spherical surface it is the same effect as the offset (1 deg = 0.072 mm) |
 | zero.X Y Z V A T | offsets of a recording | 0, fixed |
-| eye.clear_radius | cornea edge, 7.0 mm | never free |
+| front.clear_radius, rear.clear_radius | cornea edges, 6.0 and 4.14 mm radius | never free |
 
 3. Fixed: Canon lens, stop, sensor distance, pixels, camera roll (0.4598432158696951 deg).
 4. The C struct also has a tilt of the complete cornea on the eye. It is 0, has no name in `canon_rig.py`, and was not checked with CODE V.
@@ -54,14 +66,17 @@ P1 is Z1/F2. P2 is Z2/F1. The C++ code keeps its internal numbers: S4, S5, S6 ar
 
 | Check | Limit | Result |
 |---|---|---|
-| CODE V, 19 stored poses with the new file, 97 rays for P1 and P2 | 1 nm | 2.5e-7 nm |
-| CODE V, new poses G1 to G4 (`Script\canon_general.py`), 776 rays | 1 nm | 3.1e-7 nm against Python, 3.6e-7 nm against C++ |
-| C++ against the stored CODE V rays, 64,874 for each spot | 1 nm, same class | 8.1e-7 nm, 0 differences |
-| C++ against `canon_seq.py`, 60 random rigs and poses for each spot | 1e-4 nm | 4.9e-7 nm |
+| CODE V, 19 stored poses, all four zooms (`Script\canon_general.py`), 7,372 rays | 1 nm | 6.0e-7 nm |
+| CODE V, six cases G1 to G4, E1, E2, all four zooms, 2,328 rays | 1 nm, same blocked rays | 1.7e-5 nm, 0 differences |
+| CODE V, its own chief ray from the CRA line, 82 jobs | 1 nm | 1.1e-5 nm |
+| C++ against the stored CODE V rays, 64,874 for each spot | 1 nm, same class | 7.7e-7 nm, 0 differences |
+| C++ against `canon_seq.py`, random rigs and poses | 1e-4 nm | 4.8e-7 nm |
 | Default parameters against the built-in lens | same bits | same bits |
-| Fit of made data, 15 values | 1e-6 | 4e-13 |
+| Fit of made data, 15 values | 1e-6 | 3e-13 |
 
-G1 and G2 use all six eye movements. G3 also changes LEDs, camera, cornea shape and pivot. G4 has a rear offset and tilt.
+G1 and G2 use all six eye movements. G3 also changes LEDs, camera, cornea shape and pivot. G4 has a rear offset and tilt. E1 and E2 are at the cornea edge.
+
+Angle limits with the 6.0 mm front edge, X -1.5 to +1.0 mm: P1 from -60 to +17 deg, P2 from -92 to +56 deg. The rear edge does not block P2 before the front edge does.
 
 ### 25.5 Next, one at a time, only with the permission of the user
 

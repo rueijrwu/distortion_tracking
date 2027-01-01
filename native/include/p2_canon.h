@@ -1,12 +1,13 @@
 /* Forward trace of one Purkinje spot through the full Canon lens and its real stop (surface S16).
  *
- * Every body is placed from one point O, as in the CODE V file. O is the centre of the eye rotation at X = 0.
+ * Every body is placed from one point O, as in the CODE V file. In the built-in lens O is in
+ * line with the front cornea vertex at A = 0, X = 0, which is at (0, 0, cornea_mm[2]).
  * +z goes into the eye, +y is up, x = y cross z; the camera is on the -x side. Lengths in mm, angles in deg.
  * A place is an origin and three tilts (ADE, BDE, CDE) with the CODE V signs:
  *     v_parent = origin + Rx(-ADE) * Ry(-BDE) * Rz(+CDE) * v_local          (p2_finite.h uses Rz(-CDE))
  * Only the cornea, the lens and the stop limit the rays. A spot that is blocked gives NaN.
- * Surface numbers here, and in codev_finite_pupil/p2_canon_model.seq: S4, S5, S6 = S3, S4, S5 (cornea), S9 = none
- * (a help plane fixed to the camera), S10 to S22 = S7 to S19 (lens, stop, sensor). The eye is S2 of the file.
+ * Surface numbers here, and in codev_finite_pupil/p2_canon_model.seq: S4, S5, S6 are the same (cornea), S9 = none
+ * (a help plane fixed to the camera), S10 to S22 = S8 to S20 (lens, stop, sensor). The eye is S3 of the file, O is S2.
  */
 #ifndef P2_CANON_H
 #define P2_CANON_H
@@ -24,7 +25,7 @@ typedef struct {
     uint32_t struct_size; /* sizeof(p2f_canon_lens) */
     uint32_t spot;        /* 1 = P1, 2 = P2 */
     double led_mm[3];                        /* S0, from O */
-    double cornea_mm[3], cornea_tilt_deg[3]; /* S4: front vertex, in the eye */
+    double cornea_mm[3], cornea_tilt_deg[3]; /* S4: front vertex, from the rotation centre of the eye */
     double rear_mm[2], rear_tilt_deg[3];     /* S5: x, y of the rear vertex, in S4. Its depth is thickness_mm[4]. P1: 0 */
     double camera_mm[3], camera_tilt_deg[3]; /* vertex of the first lens surface S10, from O. Local -z: into the lens */
     double thickness_mm[P2F_CANON_SURFACES], curvature_per_mm[P2F_CANON_SURFACES], conic[P2F_CANON_SURFACES];
@@ -48,7 +49,8 @@ P2F_API const char *p2f_canon_model_sha256(void);
 /* SHA-256 of the source files that this library was built from (native/CMakeLists.txt). */
 P2F_API const char *p2f_source_sha256(void);
 
-/* A pose is the place of the eye from O, six numbers: x, y, z of the rotation centre, then ADE (+: looks down),
+/* A pose is the place of the eye from O, six numbers: x, y, z of the rotation centre (-cornea_mm[0], -cornea_mm[1], 0 at
+ * X = 0), then ADE (+: looks down),
  * BDE (+: looks to +x, away from the camera) and CDE (torsion). */
 
 /* Chief ray, centroids and spot size for pose_count poses. */

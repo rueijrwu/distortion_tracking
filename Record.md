@@ -2,6 +2,21 @@
 
 **Current handoff, 2026-11-16: goal closed; FL is the accepted default and F/quadratic is the fallback or future option.** The user accepts approximately 1 arcmin FL gaze error. Current theory is [P4_MODEL.md](P4_MODEL.md), procedures/constants/results are [P4_IMPLEMENTATION.md](P4_IMPLEMENTATION.md), and the current documentation contract is `CURRENT_PLAN.md` Section 17. The dated closure at the end records the completed comparison and distinguishes the unchanged strict `CLOSE: F` verdict from this later user acceptance. Earlier model/status/protocol statements below are historical unless explicitly restated in that closure.
 
+## 2027-01-01: P1 and P2 from both LEDs, checked with CODE V (XIMEA)
+
+**Result.** The C++ model and CODE V agree for all four combinations of reflection and LED. The user changed `p2_canon_model.seq` to one source on the axis and four zooms (SHA-256 starts `738b3496`). `Script\canon_general.py` made 100 CODE V jobs with 9,700 rays. The largest difference is 1.7e-5 nm, and the same rays are blocked. The limit was 1 nm.
+
+| Zoom | Light | Centre at A = 0, X = 0 (px) |
+|---|---|---|
+| Z1 | P1 from LED1 (lower) | 1090.4, 615.5 |
+| Z2 | P1 from LED2 (upper) | 1093.7, 145.2 |
+| Z3 | P2 from LED1 | 913.2, 504.7 |
+| Z4 | P2 from LED2 | 913.5, 284.0 |
+
+**Cornea edges.** Front 6.0 mm and rear 4.14 mm radius (before: 7.0 mm). P1 now works to +17 deg at X = +1.0 mm. The rear edge never blocks light before the front edge.
+
+**Found on the way.** In the file of 2026-12-31 the LED was on the wrong side of the eye, because S1 moved the parts behind it. Now S1 turns about the LED. The origin S2 is in line with the front cornea vertex, and the rotation axis of A is 0.684 mm beside it (XOD of S3). The rays did not change. CODE V can find a false P1 chief ray without a good start value (`CRA`).
+
 ## 2026-12-30: General forward model with one origin, checked with CODE V (XIMEA)
 
 **Result.** The user gave the CODE V file one origin, the centre of the eye rotation. The new file gives the same spots as the old one, and the new freedoms agree with CODE V. The file is `p2_canon_model.seq` (SHA-256 starts `76e737e7`), the script is `Script\canon_general.py`, and the plan is `CURRENT_PLAN.md` Section 25.
