@@ -9,7 +9,7 @@
 | Part | Status, 2026-12-30 |
 |---|---|
 | P1 and P2 with the full Canon lens, Python trace against CODE V | Both validated at the same 19 poses, about 64,900 rays each |
-| P1 and P2 in C++ | All gates passed on the Windows PC |
+| P1 and P2 in C++ | All gates passed on the Windows PC. The independent Opus review accepted the forward model |
 | General model: one origin, six eye movements, all rig and eye values configurable | Checked with CODE V at four new poses. The fit passed on made data only, not yet on real data |
 | X-leakage test with P1 and P2 | **Next step, on the other rig.** Both spots are in the library |
 

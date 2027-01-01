@@ -137,6 +137,9 @@ def fit(start, measured_px, free, prior=None, sigma_px=0.05, extra=None, **pose)
         e = np.eye(len(x)) * STEP
         hook = np.column_stack([(more(at(x + d, **open_edge)) - more(at(x - d, **open_edge))) / (2 * STEP) for d in e])
         return np.vstack([at(x, **open_edge).derivatives(free, **pose)[use] / sigma_px, np.diag(1 / sigma), hook])
+    dead = [n for n, q in zip(free, np.linalg.norm(slope(x0), axis=0)) if q == 0]
+    if dead:
+        raise ValueError(f"The data do not depend on: {', '.join(dead)}. Do not fit these values, or give a prior.")
     r = least_squares(residual, x0, slope, method="trf", x_scale="jac", xtol=1e-10, ftol=1e-10, gtol=1e-10, max_nfev=50)
     size = np.linalg.norm(r.jac, axis=0)
     s, vt = np.linalg.svd(r.jac / size, full_matrices=False)[1:]

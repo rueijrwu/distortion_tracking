@@ -229,7 +229,7 @@ def check_general(spot, args):
             continue
         launch = np.vstack([r["launch"], m.aim(a, x, [[1.2, 0], [0, 1.2], [-1.2, 0], [0, -1.2]], **more)[0]])
         ours, theirs = m.trace(a, x, launch, **more)[0][:, places, :2], set_file(Model(text, spot), rig, spot, pose).trace(launch)[:, [3, 4, 5, 13, 19], :2]
-        count, worst = count + 1, max(worst, np.abs(ours - theirs).max() * NM)
+        count, worst = count + 1, np.maximum(worst, np.abs(ours - theirs).max() * NM)
     check("5 random rigs and poses against Python", count >= 30 and worst <= PYTHON_NM, f"{count} poses, largest {worst:.1e} nm")
 
 
