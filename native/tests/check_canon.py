@@ -3,7 +3,8 @@
     python native/tests/check_canon.py [--library PATH] [--codev-only]
 
 1 Files     The reference files and the model file have the recorded hashes. The library names the same model.
-2 Lens      The built-in lens equals the model file bit for bit (read by Script/canon_seq.py).
+2 Lens      The built-in lens equals the model file (read by Script/canon_seq.py). Only the last digit may differ (1e-15 of
+            the value), because Windows and Linux can round sine and cosine differently.
 3 Rays      (cornea edge 7.0 mm, as in these CODE V runs) Every stored CODE V ray except the control rays: passed, outside the stop or invalid as in CODE V, and
             position within 1 nm.
 4 Spots     The CODE V pose table: chief ray, centroids and RMS diameter within 1 nm.
@@ -22,6 +23,7 @@ import csv
 import gzip
 import hashlib
 import json
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -73,6 +75,18 @@ def parsed(spot):
     clear = column(lambda k: np.inf if k in (m.out, m.sensor) else s[k].cir, np.inf)
     return [m.place(), [-s[3].dec["XOD"], 0.0 - s[3].dec["YOD"], s[3].THI], tilt(4), [s[5].dec["XDE"], s[5].dec["YDE"]], tilt(5), place(8), tilt(8), thickness,
             column(lambda k: s[k].c, 0.0), column(lambda k: s[k].K, 0.0), column(lambda k: m.index[k], 1.0), clear]
+
+
+def same_numbers(a, b):
+    """Equal, except for the last digit: sine and cosine are not rounded the same on all systems."""
+    return np.shape(a) == np.shape(b) and bool(np.isclose(a, b, rtol=1e-15, atol=0).all())
+
+
+def same_text(a, b):
+    """The same text, with same_numbers() for its decimal numbers."""
+    number = r"-?\d+\.\d+(?:e[+-]?\d+)?"
+    return (re.sub(number, "#", a) == re.sub(number, "#", b)
+            and same_numbers(np.array(re.findall(number, a), float), np.array(re.findall(number, b), float)))
 
 
 def lens_text():
@@ -137,8 +151,8 @@ def check_spot(spot, args):
 
     if not args.codev_only:
         ours = [getattr(model.lens, f[0]) for f in model.lens._fields_[2:]]
-        check("2 the built-in lens equals the model file bit for bit",
-              all(np.array_equal(np.array(a), np.array(b)) for a, b in zip(ours, parsed(spot), strict=True)))
+        check("2 the built-in lens equals the model file",
+              all(same_numbers(np.array(a), np.array(b)) for a, b in zip(ours, parsed(spot), strict=True)))
         check("2 the glass indices are the values read from CODE V",
               all(model.lens.index[int(k)] == float(v) for k, v in gates[0]["indices"].items()))
 
@@ -300,7 +314,7 @@ def main():
     check("1 the reference files have the recorded hashes", bool(listed) and not wrong, ", ".join(wrong) or f"{len(listed)} files")
     if not args.codev_only:
         check("2 canon_lens.inc is the text made from the model file",
-              LENS_FILE.read_bytes().replace(b"\r\n", b"\n") == lens_text().encode("ascii"))
+              same_text(LENS_FILE.read_bytes().replace(b"\r\n", b"\n").decode("ascii"), lens_text()))
     from p2_finite_native import library_path
     native = ROOT / "native"
     files = [native / "CMakeLists.txt", *sorted(f for d in ("include", "src") for f in (native / d).iterdir() if f.suffix in (".h", ".hpp", ".cpp", ".inc"))]
